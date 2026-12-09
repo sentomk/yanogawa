@@ -6,6 +6,7 @@
 #include "lauxlib.h"
 #include "lualib.h"
 #include "mod_json.h"
+#include "mod_sandbox.h"
 
 static int traceback_handler(lua_State *L) {
   const char *msg = lua_tostring(L, 1);
@@ -74,6 +75,10 @@ lua_State *yg_lua_new(const char *lua_dir) {
   lock_down_globals(L, lua_dir);
 
   luaL_requiref(L, "json", yg_luaopen_json, 1);
+  lua_pop(L, 1);
+  luaL_requiref(L, "sandbox", yg_luaopen_sandbox, 1);
+  lua_pop(L, 1);
+  luaL_requiref(L, "fs", yg_luaopen_fs, 1);
   lua_pop(L, 1);
 
   return L;

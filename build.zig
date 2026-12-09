@@ -20,9 +20,14 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("third_party/lua"));
     mod.addIncludePath(b.path("third_party/yyjson"));
 
+    const os_tag = target.result.os.tag;
+
     // Compile Lua 5.5 core and safe standard libraries only.
     // Omit liolib.c, loslib.c, ldblib.c, linit.c, and dlopen support.
-    const lua_flags: []const []const u8 = &.{
+    const lua_flags: []const []const u8 = if (os_tag == .windows) &.{
+        "-std=c99",
+        "-Wno-deprecated-declarations",
+    } else &.{
         "-std=c99",
         "-DLUA_USE_POSIX",
         "-Wno-deprecated-declarations",
@@ -86,9 +91,38 @@ pub fn build(b: *std.Build) void {
             "main.c",
             "lua_env.c",
             "mod_json.c",
+            "mod_sandbox.c",
         },
         .flags = c_flags,
     });
+
+    if (os_tag == .linux) {
+        mod.addCSourceFiles(.{
+            .root = b.path("src/sandbox"),
+            .files = &.{
+                "posix.c",
+                "linux.c",
+            },
+            .flags = c_flags,
+        });
+    } else if (os_tag == .macos) {
+        mod.addCSourceFiles(.{
+            .root = b.path("src/sandbox"),
+            .files = &.{
+                "posix.c",
+                "darwin.c",
+            },
+            .flags = c_flags,
+        });
+    } else if (os_tag == .windows) {
+        mod.addCSourceFiles(.{
+            .root = b.path("src/sandbox"),
+            .files = &.{
+                "windows.c",
+            },
+            .flags = c_flags,
+        });
+    }
 
     b.installArtifact(exe);
 
