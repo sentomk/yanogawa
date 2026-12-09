@@ -11,6 +11,7 @@ local function print_help()
 Yanogawa CLI
 
 Usage:
+  yanogawa serve [--listen <addr>] [--workers <n>]
   yanogawa review --pr <owner/repo#num> [--dry-run] [--installation <id>] [--model <id>] [--effort <level>]
   yanogawa review --local [base_ref] [--head <ref>] [--repo <dir>] [--model <id>] [--effort <level>]
   yanogawa memory list
