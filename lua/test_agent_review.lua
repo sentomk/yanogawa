@@ -101,6 +101,14 @@ do
                       arguments = '{"limit":2}',
                     },
                   },
+                  {
+                    id = "c3b",
+                    type = "function",
+                    ["function"] = {
+                      name = "list_files",
+                      arguments = '{}',
+                    },
+                  },
                 }),
               },
             },
@@ -118,6 +126,8 @@ do
       end
       assert(tool_text:find("assert(os == nil", 1, true) ~= nil, "read_lines output missing")
       assert(tool_text:find("yanogawa runtime ok", 1, true) ~= nil, "search_code output missing")
+      assert(tool_text:find("yanogawa.example.json", 1, true) ~= nil, "root file must not be truncated behind third_party/")
+      assert(tool_text:find("third_party/ (", 1, true) ~= nil, "third_party/ must be collapsed in full list_files")
 
       -- Try submitting an out-of-hunk line number (999) to test self-correction.
       return {
@@ -216,6 +226,7 @@ do
                       arguments = json.encode({
                         verdict = "approve",
                         summary = "The sandbox assertions look clean. Merge it when ready.",
+                        review_note = "Clean landing, nothing left dangling.",
                         comments = json.array({}),
                       }),
                     },
@@ -253,11 +264,15 @@ do
   assert(res.memories_used == 2)
   assert(captured_sys_prompt:find("OWNER_PRIVATE_RULE_MARKER", 1, true) ~= nil)
   assert(captured_sys_prompt:find("Always check allocation results", 1, true) ~= nil)
+  assert(captured_sys_prompt:find("longtime companion", 1, true) ~= nil, "owner prompt should include owner persona grounding")
+  assert(captured_sys_prompt:find("skateboard", 1, true) == nil, "prompt should not inject literal backstory nouns")
   assert(res.review.verdict == "approve")
   assert(res.turns == 4)
   assert(res.usage.total_tokens == 1170)
   assert(res.rendered_comment:find(prompts.REVIEW_MARKER, 1, true) ~= nil)
   assert(res.rendered_comment:find("Yanogawa Review: Approved (`deadbeef`)", 1, true) ~= nil)
+  assert(res.github_review_body == "Approved by Yanogawa.\n\nClean landing, nothing left dangling.")
+  assert(res.github_review_body:find("The sandbox assertions look clean", 1, true) == nil, "review body must not duplicate summary")
 
   local run_row = assert(conn:query_one(
     "SELECT status, input_tokens, output_tokens FROM pr_runs WHERE repo = 'sentomk/yanogawa' AND pr_number = 10"
@@ -367,7 +382,9 @@ do
   assert(res.memories_used == 1, "external PR must only receive public memories")
   assert(captured_ext_sys:find("Always check allocation results", 1, true) ~= nil)
   assert(captured_ext_sys:find("OWNER_PRIVATE_RULE_MARKER", 1, true) == nil, "owner_only memory leaked to external PR")
+  assert(captured_ext_sys:find("longtime companion", 1, true) == nil, "owner persona leaked to external PR")
   assert(captured_ext_sys:find("external contributor PR", 1, true) ~= nil)
+  assert(res.github_review_body == "", "external review without review_note must not repeat summary")
   assert(gh_calls.comment_created == true and gh_calls.review_submitted == true)
   assert(res.published_comment_id == 8801)
 

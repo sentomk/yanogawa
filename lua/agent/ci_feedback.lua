@@ -12,7 +12,7 @@ M.CI_FEEDBACK_MARKER = "<!-- yanogawa:ci-feedback -->"
 
 local function build_system_prompt(is_owner)
   local tone = is_owner
-    and "Keep technical diagnosis plain and direct; you may add one short, restrained Yanogawa closing remark without forcing catchphrases."
+    and "Keep the technical diagnosis plain and direct, with a light (~30%) natural Yanogawa edge: dry, observant, varied phrasing that reacts to the actual failure instead of reusing catchphrases (at most one kaomoji only if it fits)."
     or "Keep tone polite, constructive, and direct; do not use kaomoji or banter."
 
   return table.concat({

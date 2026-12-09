@@ -102,7 +102,11 @@ local function build_tool_definitions()
             },
             summary = {
               type = "string",
-              description = "Concise review summary in English (no emojis, no em-dashes).",
+              description = "Concise review summary for the persistent PR comment in English (1-3 short sentences on a clean approve, no verification checklist narration, no emojis or em-dashes).",
+            },
+            review_note = {
+              type = "string",
+              description = "Optional short 1-sentence note for the GitHub Review event itself, phrased distinctly from summary so the timeline does not repeat the same text.",
             },
             comments = {
               type = "array",
@@ -249,17 +253,18 @@ local function make_handlers(wt_path, parsed_diff)
     end,
 
     list_files = function(args)
+      local prefix = type(args.path_prefix) == "string" and args.path_prefix or ""
       local argv = { "git", "ls-files" }
-      if type(args.path_prefix) == "string" and args.path_prefix ~= "" then
-        if not is_safe_arg(args.path_prefix) then
+      if prefix ~= "" then
+        if not is_safe_arg(prefix) then
           return nil, "invalid path_prefix"
         end
         argv[#argv + 1] = "--"
-        argv[#argv + 1] = args.path_prefix
+        argv[#argv + 1] = prefix
       end
       local res, err = sandbox.run(wt_path, argv, {
         timeout_ms = 8000,
-        max_output_bytes = 65536,
+        max_output_bytes = 262144,
       })
       if not res then
         return nil, err
@@ -267,22 +272,71 @@ local function make_handlers(wt_path, parsed_diff)
       if res.exit_code ~= 0 then
         return nil, "git ls-files failed: " .. res.stderr
       end
-      local lines = {}
-      local total = 0
+
+      -- When listing the full repository (no path_prefix), collapse vendored
+      -- trees so root and first-party files are never truncated behind them.
+      local vendor_dirs = {
+        ["third_party"] = true,
+        ["vendor"] = true,
+        ["node_modules"] = true,
+        ["deps"] = true,
+        ["external"] = true,
+      }
+      local collapsed_counts = {}
+      local files = {}
+      local raw_total = 0
+
       for line in (res.stdout .. "\n"):gmatch("([^\n]*)\n") do
         if line ~= "" then
-          total = total + 1
-          if #lines < 200 then
-            lines[#lines + 1] = line
+          raw_total = raw_total + 1
+          local top = line:match("^([^/]+)/")
+          if prefix == "" and top and vendor_dirs[top] then
+            collapsed_counts[top] = (collapsed_counts[top] or 0) + 1
+          else
+            files[#files + 1] = line
           end
         end
       end
-      if total == 0 then
+      if raw_total == 0 then
         return "(no matching files)"
       end
-      local out = table.concat(lines, "\n")
-      if total > 200 then
-        out = out .. string.format("\n...(%d more files omitted)", total - 200)
+
+      -- Sort shallower paths first (root files first) so top-level configs are
+      -- always immediately visible before deep subdirectories.
+      local function path_depth(p)
+        local _, n = p:gsub("/", "")
+        return n
+      end
+      table.sort(files, function(a, b)
+        local da, db = path_depth(a), path_depth(b)
+        if da ~= db then
+          return da < db
+        end
+        return a < b
+      end)
+
+      local cap = 300
+      local out_lines = {}
+      for i = 1, math.min(#files, cap) do
+        out_lines[#out_lines + 1] = files[i]
+      end
+
+      local collapsed_keys = {}
+      for k in pairs(collapsed_counts) do
+        collapsed_keys[#collapsed_keys + 1] = k
+      end
+      table.sort(collapsed_keys)
+      for i = 1, #collapsed_keys do
+        local k = collapsed_keys[i]
+        out_lines[#out_lines + 1] = string.format(
+          "%s/ (%d files collapsed; pass path_prefix=\"%s/\" to list)",
+          k, collapsed_counts[k], k
+        )
+      end
+
+      local out = table.concat(out_lines, "\n")
+      if #files > cap then
+        out = out .. string.format("\n...(%d more files omitted; pass path_prefix to narrow)", #files - cap)
       end
       return out
     end,
@@ -399,9 +453,11 @@ local function make_handlers(wt_path, parsed_diff)
         return nil, "verdict cannot be 'approve' when blocker or high severity findings exist"
       end
 
+      local review_note = type(args.review_note) == "string" and args.review_note or ""
       return {
         verdict = verdict,
         summary = args.summary,
+        review_note = review_note,
         comments = validated,
       }
     end,
@@ -628,24 +684,29 @@ function M.run(opts)
         body = c.body,
       }
     end
-    local rev_res, rerr = gh:submit_review(
-      opts.owner,
-      opts.repo,
-      pr_num,
-      head_sha,
-      github_event_for_verdict(review.verdict),
-      github_review_body,
-      gh_inline,
-      opts.installation_id
-    )
-    if not rev_res then
-      if conn and run_id then
-        conn:execute("UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?", { run_id })
+    local should_submit_review = (review.verdict ~= "comment")
+      or (#gh_inline > 0)
+      or (github_review_body ~= "")
+    if should_submit_review then
+      local rev_res, rerr = gh:submit_review(
+        opts.owner,
+        opts.repo,
+        pr_num,
+        head_sha,
+        github_event_for_verdict(review.verdict),
+        github_review_body,
+        gh_inline,
+        opts.installation_id
+      )
+      if not rev_res then
+        if conn and run_id then
+          conn:execute("UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?", { run_id })
+        end
+        cleanup_resources()
+        return nil, "failed to submit GitHub review: " .. tostring(rerr)
       end
-      cleanup_resources()
-      return nil, "failed to submit GitHub review: " .. tostring(rerr)
+      published_review = rev_res
     end
-    published_review = rev_res
   end
 
   if conn and run_id then

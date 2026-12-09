@@ -358,10 +358,10 @@ function M.run_job(job_id)
     elseif row.kind == "chat" then
       local is_owner = req.is_owner ~= false
       local memories = assert(schema.load_memories(conn, { is_owner = is_owner, limit = 50 }))
-      local sys_prompt = prompts.build_review_system_prompt({
+      local sys_prompt = prompts.build_chat_system_prompt({
         is_owner = is_owner,
         memories = memories,
-      }) .. "\n\nYou are answering a direct interactive console message from the user (not submitting a GitHub PR review). Respond directly in plain Markdown without calling tools."
+      })
 
       local messages = { { role = "system", content = sys_prompt } }
       for i = 1, math.min(#(req.history or {}), 12) do
