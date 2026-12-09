@@ -5,7 +5,9 @@
 
 #include "lauxlib.h"
 #include "lualib.h"
+#include "mod_crypto.h"
 #include "mod_db.h"
+#include "mod_http.h"
 #include "mod_json.h"
 #include "mod_sandbox.h"
 
@@ -82,6 +84,10 @@ lua_State *yg_lua_new(const char *lua_dir) {
   luaL_requiref(L, "fs", yg_luaopen_fs, 1);
   lua_pop(L, 1);
   luaL_requiref(L, "db", yg_luaopen_db, 1);
+  lua_pop(L, 1);
+  luaL_requiref(L, "crypto", yg_luaopen_crypto, 1);
+  lua_pop(L, 1);
+  luaL_requiref(L, "http", yg_luaopen_http, 1);
   lua_pop(L, 1);
 
   return L;

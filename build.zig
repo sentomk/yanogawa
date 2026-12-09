@@ -20,8 +20,17 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("third_party/lua"));
     mod.addIncludePath(b.path("third_party/yyjson"));
     mod.addIncludePath(b.path("third_party/sqlite"));
+    mod.addIncludePath(b.path("third_party/mongoose"));
+    mod.addIncludePath(b.path("third_party/mbedtls/include"));
+    mod.addIncludePath(b.path("third_party/mbedtls/library"));
 
     const os_tag = target.result.os.tag;
+
+    mod.addCMacro("MG_TLS", "MG_TLS_MBED");
+    if (os_tag != .windows) {
+        mod.addCMacro("MBEDTLS_THREADING_C", "1");
+        mod.addCMacro("MBEDTLS_THREADING_PTHREAD", "1");
+    }
 
     // Compile Lua 5.5 core and safe standard libraries only.
     // Omit liolib.c, loslib.c, ldblib.c, linit.c, and dlopen support.
@@ -98,6 +107,142 @@ pub fn build(b: *std.Build) void {
         },
     });
 
+    const mbedtls_flags: []const []const u8 = &.{
+        "-std=c99",
+        "-Wno-deprecated-declarations",
+    };
+    mod.addCSourceFiles(.{
+        .root = b.path("third_party/mbedtls/library"),
+        .files = &.{
+            "aes.c",
+            "aesce.c",
+            "aesni.c",
+            "aria.c",
+            "asn1parse.c",
+            "asn1write.c",
+            "base64.c",
+            "bignum.c",
+            "bignum_core.c",
+            "bignum_mod.c",
+            "bignum_mod_raw.c",
+            "block_cipher.c",
+            "camellia.c",
+            "ccm.c",
+            "chacha20.c",
+            "chachapoly.c",
+            "cipher.c",
+            "cipher_wrap.c",
+            "cmac.c",
+            "constant_time.c",
+            "ctr_drbg.c",
+            "debug.c",
+            "des.c",
+            "dhm.c",
+            "ecdh.c",
+            "ecdsa.c",
+            "ecjpake.c",
+            "ecp.c",
+            "ecp_curves.c",
+            "ecp_curves_new.c",
+            "entropy.c",
+            "entropy_poll.c",
+            "error.c",
+            "gcm.c",
+            "hkdf.c",
+            "hmac_drbg.c",
+            "lmots.c",
+            "lms.c",
+            "md.c",
+            "md5.c",
+            "memory_buffer_alloc.c",
+            "mps_reader.c",
+            "mps_trace.c",
+            "net_sockets.c",
+            "nist_kw.c",
+            "oid.c",
+            "padlock.c",
+            "pem.c",
+            "pk.c",
+            "pk_ecc.c",
+            "pk_wrap.c",
+            "pkcs12.c",
+            "pkcs5.c",
+            "pkcs7.c",
+            "pkparse.c",
+            "pkwrite.c",
+            "platform.c",
+            "platform_util.c",
+            "poly1305.c",
+            "psa_crypto.c",
+            "psa_crypto_aead.c",
+            "psa_crypto_cipher.c",
+            "psa_crypto_client.c",
+            "psa_crypto_driver_wrappers_no_static.c",
+            "psa_crypto_ecp.c",
+            "psa_crypto_ffdh.c",
+            "psa_crypto_hash.c",
+            "psa_crypto_mac.c",
+            "psa_crypto_pake.c",
+            "psa_crypto_random.c",
+            "psa_crypto_rsa.c",
+            "psa_crypto_se.c",
+            "psa_crypto_slot_management.c",
+            "psa_crypto_storage.c",
+            "psa_its_file.c",
+            "psa_util.c",
+            "ripemd160.c",
+            "rsa.c",
+            "rsa_alt_helpers.c",
+            "sha1.c",
+            "sha256.c",
+            "sha3.c",
+            "sha512.c",
+            "ssl_cache.c",
+            "ssl_ciphersuites.c",
+            "ssl_client.c",
+            "ssl_cookie.c",
+            "ssl_debug_helpers_generated.c",
+            "ssl_msg.c",
+            "ssl_ticket.c",
+            "ssl_tls.c",
+            "ssl_tls12_client.c",
+            "ssl_tls12_server.c",
+            "ssl_tls13_client.c",
+            "ssl_tls13_generic.c",
+            "ssl_tls13_keys.c",
+            "ssl_tls13_server.c",
+            "threading.c",
+            "timing.c",
+            "version.c",
+            "version_features.c",
+            "x509.c",
+            "x509_create.c",
+            "x509_crl.c",
+            "x509_crt.c",
+            "x509_csr.c",
+            "x509write.c",
+            "x509write_crt.c",
+            "x509write_csr.c",
+        },
+        .flags = mbedtls_flags,
+    });
+
+    const mongoose_flags: []const []const u8 = if (os_tag == .linux) &.{
+        "-std=gnu99",
+        "-D_GNU_SOURCE",
+        "-Wno-deprecated-declarations",
+    } else &.{
+        "-std=c99",
+        "-Wno-deprecated-declarations",
+    };
+    mod.addCSourceFiles(.{
+        .root = b.path("third_party/mongoose"),
+        .files = &.{
+            "mongoose.c",
+        },
+        .flags = mongoose_flags,
+    });
+
     const c_flags: []const []const u8 = &.{
         "-std=c11",
         "-Wall",
@@ -109,7 +254,9 @@ pub fn build(b: *std.Build) void {
         .files = &.{
             "main.c",
             "lua_env.c",
+            "mod_crypto.c",
             "mod_db.c",
+            "mod_http.c",
             "mod_json.c",
             "mod_sandbox.c",
         },
@@ -135,6 +282,8 @@ pub fn build(b: *std.Build) void {
             .flags = c_flags,
         });
     } else if (os_tag == .windows) {
+        mod.linkSystemLibrary("ws2_32", .{});
+        mod.linkSystemLibrary("bcrypt", .{});
         mod.addCSourceFiles(.{
             .root = b.path("src/sandbox"),
             .files = &.{
