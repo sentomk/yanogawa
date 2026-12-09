@@ -259,6 +259,7 @@ pub fn build(b: *std.Build) void {
             "mod_http.c",
             "mod_json.c",
             "mod_sandbox.c",
+            "mod_sys.c",
         },
         .flags = c_flags,
     });

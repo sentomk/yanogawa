@@ -10,6 +10,7 @@
 #include "mod_http.h"
 #include "mod_json.h"
 #include "mod_sandbox.h"
+#include "mod_sys.h"
 
 static int traceback_handler(lua_State *L) {
   const char *msg = lua_tostring(L, 1);
@@ -88,6 +89,8 @@ lua_State *yg_lua_new(const char *lua_dir) {
   luaL_requiref(L, "crypto", yg_luaopen_crypto, 1);
   lua_pop(L, 1);
   luaL_requiref(L, "http", yg_luaopen_http, 1);
+  lua_pop(L, 1);
+  luaL_requiref(L, "sys", yg_luaopen_sys, 1);
   lua_pop(L, 1);
 
   return L;
