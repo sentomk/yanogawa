@@ -256,6 +256,7 @@ pub fn build(b: *std.Build) void {
             "lua_env.c",
             "mod_crypto.c",
             "mod_db.c",
+            "mod_git.c",
             "mod_http.c",
             "mod_json.c",
             "mod_sandbox.c",
