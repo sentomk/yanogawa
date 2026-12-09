@@ -75,8 +75,8 @@ sudo systemctl reload nginx
 echo "Cutover complete on 127.0.0.1:3000."
 # Allow Nginx worker reload to finish before checking external HTTPS healthz.
 ext_ready=0
-for _ in $(seq 1 10); do
-  if curl -fsS https://yanogawa.sentomk.me/healthz; then
+for _ in $(seq 1 20); do
+  if curl -fsS --connect-timeout 3 --max-time 5 https://yanogawa.sentomk.me/healthz; then
     echo ""
     ext_ready=1
     break
