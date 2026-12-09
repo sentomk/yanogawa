@@ -18,8 +18,9 @@ pub fn build(b: *std.Build) void {
 
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("third_party/lua"));
+    mod.addIncludePath(b.path("third_party/yyjson"));
 
-    // Compile Lua 5.5 core amd safe standard libraries only.
+    // Compile Lua 5.5 core and safe standard libraries only.
     // Omit liolib.c, loslib.c, ldblib.c, linit.c, and dlopen support.
     const lua_flags: []const []const u8 = &.{
         "-std=c99",
@@ -63,6 +64,16 @@ pub fn build(b: *std.Build) void {
         .flags = lua_flags,
     });
 
+    mod.addCSourceFiles(.{
+        .root = b.path("third_party/yyjson"),
+        .files = &.{
+            "yyjson.c",
+        },
+        .flags = &.{
+            "-std=c99",
+        },
+    });
+
     const c_flags: []const []const u8 = &.{
         "-std=c11",
         "-Wall",
@@ -74,6 +85,7 @@ pub fn build(b: *std.Build) void {
         .files = &.{
             "main.c",
             "lua_env.c",
+            "mod_json.c",
         },
         .flags = c_flags,
     });
