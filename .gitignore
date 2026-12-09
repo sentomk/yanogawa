@@ -2,3 +2,8 @@
 zig-out/
 
 compile_flags.txt
+yanogawa.json
+*.pem
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

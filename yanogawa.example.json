@@ -1,0 +1,35 @@
+{
+  "owner": "sentomk",
+  "bot_login": "yanogawa[bot]",
+  "listen_addr": "http://127.0.0.1:3000",
+  "workers": 4,
+  "lua_dir": "./lua",
+  "web_dir": "./web",
+  "db_path": "./yanogawa.sqlite3",
+  "worktree_root": "/tmp/yanogawa-worktrees",
+  "ui_token": "replace-with-random-token",
+  "github": {
+    "api_base": "https://api.github.com",
+    "app_id": "123456",
+    "webhook_secret": "replace-with-webhook-secret",
+    "private_key_path": "./app.pem",
+    "default_installation_id": 189012556
+  },
+  "openrouter": {
+    "api_base": "https://openrouter.ai/api/v1",
+    "api_key": "sk-or-v1-replace-me",
+    "review_model": "anthropic/claude-sonnet-5.5",
+    "review_reasoning_effort": "high",
+    "weak_model": "anthropic/claude-haiku-5.5"
+  },
+  "automation": {
+    "auto_review_on_ci_pass": true,
+    "auto_ci_feedback_on_fail": true,
+    "auto_merge_enabled": true,
+    "auto_merge_require_base_ci": true,
+    "auto_merge_method": "squash",
+    "auto_delete_branch": true,
+    "auto_distill_memories": true,
+    "feedback_on_draft_pr": false
+  }
+}

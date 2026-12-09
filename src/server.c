@@ -198,10 +198,18 @@ typedef struct {
   bool stopping;
 
   const char *lua_dir;
+  const char *web_dir;
   const char *webhook_secret;
   size_t webhook_secret_len;
+  const char *ui_token;
+  size_t ui_token_len;
+  char ui_session_cookie[65];
   bool allow_unsigned;
   int workers;
+
+  /* Dedicated Lua state used by the HTTP thread for fast UI API reads. */
+  lua_State *ui_lua;
+  LuaDirStamp ui_lua_stamp;
 } ServerState;
 
 static bool queue_push(ServerState *st, WebhookJob *job) {
@@ -410,6 +418,311 @@ static bool is_webhook_uri(struct mg_str uri) {
          mg_match(uri, mg_str("/webhook"), NULL);
 }
 
+static bool ct_str_eq(const char *a, size_t alen, const char *b, size_t blen) {
+  if (alen != blen) {
+    return false;
+  }
+  unsigned char diff = 0;
+  for (size_t i = 0; i < alen; i++) {
+    diff |= (unsigned char)(a[i] ^ b[i]);
+  }
+  return diff == 0;
+}
+
+static bool compute_ui_session_cookie(const char *token, size_t token_len,
+                                      char out_hex[65]) {
+  const mbedtls_md_info_t *md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+  if (!md || token_len == 0) {
+    out_hex[0] = '\0';
+    return false;
+  }
+  static const char domain[] = "yanogawa-ui-session-v1";
+  unsigned char mac[32];
+  if (mbedtls_md_hmac(md, (const unsigned char *)token, token_len,
+                      (const unsigned char *)domain, sizeof(domain) - 1,
+                      mac) != 0) {
+    out_hex[0] = '\0';
+    return false;
+  }
+  static const char hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < 32; i++) {
+    out_hex[i * 2] = hex[(mac[i] >> 4) & 0x0f];
+    out_hex[i * 2 + 1] = hex[mac[i] & 0x0f];
+  }
+  out_hex[64] = '\0';
+  return true;
+}
+
+static bool is_ui_authenticated(const ServerState *st,
+                                struct mg_http_message *hm) {
+  if (st->ui_token_len == 0) {
+    return st->allow_unsigned;
+  }
+
+  /* 1. Check Authorization: Bearer <token>. */
+  struct mg_str *auth = mg_http_get_header(hm, "Authorization");
+  if (auth && auth->len > 7 &&
+      mg_strcasecmp(mg_str_n(auth->buf, 7), mg_str("Bearer ")) == 0) {
+    if (ct_str_eq(auth->buf + 7, auth->len - 7, st->ui_token,
+                  st->ui_token_len)) {
+      return true;
+    }
+  }
+
+  /* 2. Check HttpOnly yg_session cookie. */
+  struct mg_str *cookie = mg_http_get_header(hm, "Cookie");
+  if (cookie && st->ui_session_cookie[0] != '\0') {
+    const char *p = cookie->buf;
+    const char *end = cookie->buf + cookie->len;
+    while (p < end) {
+      while (p < end && (*p == ' ' || *p == ';')) {
+        p++;
+      }
+      const char *semi = p;
+      while (semi < end && *semi != ';') {
+        semi++;
+      }
+      size_t item_len = (size_t)(semi - p);
+      if (item_len == 11 + 64 && memcmp(p, "yg_session=", 11) == 0) {
+        if (ct_str_eq(p + 11, 64, st->ui_session_cookie, 64)) {
+          return true;
+        }
+      }
+      p = semi;
+    }
+  }
+  return false;
+}
+
+static bool serve_static_file(struct mg_connection *c, const char *web_dir,
+                              const char *rel_name, const char *content_type) {
+  if (!web_dir || web_dir[0] == '\0') {
+    return false;
+  }
+  char full[PATH_MAX];
+  int n = snprintf(full, sizeof(full), "%s/%s", web_dir, rel_name);
+  if (n <= 0 || (size_t)n >= sizeof(full)) {
+    return false;
+  }
+  FILE *fp = fopen(full, "rb");
+  if (!fp) {
+    return false;
+  }
+  if (fseek(fp, 0, SEEK_END) != 0) {
+    fclose(fp);
+    return false;
+  }
+  long sz = ftell(fp);
+  if (sz < 0 || sz > 2 * 1024 * 1024) {
+    fclose(fp);
+    return false;
+  }
+  if (fseek(fp, 0, SEEK_SET) != 0) {
+    fclose(fp);
+    return false;
+  }
+  char *buf = malloc((size_t)sz + 1);
+  if (!buf) {
+    fclose(fp);
+    return false;
+  }
+  size_t nr = fread(buf, 1, (size_t)sz, fp);
+  fclose(fp);
+
+  mg_printf(c,
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: %s\r\n"
+            "Cache-Control: no-cache\r\n"
+            "X-Content-Type-Options: nosniff\r\n"
+            "Content-Length: %lu\r\n\r\n",
+            content_type, (unsigned long)nr);
+  if (nr > 0) {
+    mg_send(c, buf, nr);
+  }
+  free(buf);
+  return true;
+}
+
+static bool ensure_ui_lua(ServerState *st) {
+  LuaDirStamp cur = scan_lua_dir(st->lua_dir);
+  if (!st->ui_lua || !stamp_equal(cur, st->ui_lua_stamp)) {
+    if (st->ui_lua) {
+      lua_close(st->ui_lua);
+    }
+    st->ui_lua = yg_lua_new(st->lua_dir);
+    st->ui_lua_stamp = cur;
+  }
+  return st->ui_lua != NULL;
+}
+
+static void handle_ui_api(struct mg_connection *c, ServerState *st,
+                          struct mg_http_message *hm) {
+  if (mg_match(hm->uri, mg_str("/api/ui/session"), NULL)) {
+    bool authed = is_ui_authenticated(st, hm);
+    bool required = (st->ui_token_len > 0);
+    mg_http_reply(c, 200, "Content-Type: application/json\r\n",
+                  "{\"authenticated\":%s,\"auth_required\":%s}\n",
+                  authed ? "true" : "false", required ? "true" : "false");
+    return;
+  }
+
+  if (mg_match(hm->uri, mg_str("/api/ui/logout"), NULL)) {
+    mg_http_reply(c, 200,
+                  "Content-Type: application/json\r\n"
+                  "Set-Cookie: yg_session=; HttpOnly; SameSite=Lax; Path=/; "
+                  "Max-Age=0\r\n",
+                  "{\"ok\":true}\n");
+    return;
+  }
+
+  if (mg_match(hm->uri, mg_str("/api/ui/login"), NULL)) {
+    if (mg_strcasecmp(hm->method, mg_str("POST")) != 0) {
+      mg_http_reply(c, 405, "Content-Type: application/json\r\n",
+                    "{\"error\":\"method not allowed\"}\n");
+      return;
+    }
+    if (st->ui_token_len == 0) {
+      if (st->allow_unsigned) {
+        mg_http_reply(c, 200, "Content-Type: application/json\r\n",
+                      "{\"ok\":true}\n");
+      } else {
+        mg_http_reply(c, 503, "Content-Type: application/json\r\n",
+                      "{\"error\":\"YANOGAWA_UI_TOKEN is not configured\"}\n");
+      }
+      return;
+    }
+
+    char *tok = mg_json_get_str(hm->body, "$.token");
+    bool ok = tok && ct_str_eq(tok, strlen(tok), st->ui_token,
+                               st->ui_token_len);
+    mg_free(tok);
+    if (!ok) {
+      server_log("WARN", "rejected console UI login with invalid token");
+      mg_http_reply(c, 401, "Content-Type: application/json\r\n",
+                    "{\"error\":\"invalid token\"}\n");
+      return;
+    }
+
+    struct mg_str *proto = mg_http_get_header(hm, "X-Forwarded-Proto");
+    bool is_https = proto && mg_strcasecmp(*proto, mg_str("https")) == 0;
+    char hdrs[256];
+    snprintf(hdrs, sizeof(hdrs),
+             "Content-Type: application/json\r\n"
+             "Set-Cookie: yg_session=%s; HttpOnly; SameSite=Lax; Path=/; "
+             "Max-Age=2592000%s\r\n",
+             st->ui_session_cookie, is_https ? "; Secure" : "");
+    mg_http_reply(c, 200, hdrs, "{\"ok\":true}\n");
+    return;
+  }
+
+  if (!is_ui_authenticated(st, hm)) {
+    mg_http_reply(c, 401, "Content-Type: application/json\r\n",
+                  "{\"error\":\"unauthorized\"}\n");
+    return;
+  }
+
+  if (!ensure_ui_lua(st)) {
+    mg_http_reply(c, 500, "Content-Type: application/json\r\n",
+                  "{\"error\":\"failed to initialize Lua UI runtime\"}\n");
+    return;
+  }
+
+  lua_State *L = st->ui_lua;
+  lua_settop(L, 0);
+  lua_pushcfunction(L, worker_traceback);
+  int errfunc = lua_gettop(L);
+
+  lua_getglobal(L, "require");
+  lua_pushliteral(L, "ui_api");
+  if (lua_pcall(L, 1, 1, errfunc) != LUA_OK || !lua_istable(L, -1)) {
+    const char *emsg = lua_tostring(L, -1);
+    server_log("ERROR", emsg ? emsg : "failed loading ui_api");
+    lua_settop(L, 0);
+    mg_http_reply(c, 500, "Content-Type: application/json\r\n",
+                  "{\"error\":\"ui_api module load failed\"}\n");
+    return;
+  }
+
+  lua_getfield(L, -1, "handle");
+  lua_remove(L, -2);
+  if (!lua_isfunction(L, -1)) {
+    lua_settop(L, 0);
+    mg_http_reply(c, 500, "Content-Type: application/json\r\n",
+                  "{\"error\":\"ui_api.handle missing\"}\n");
+    return;
+  }
+
+  pthread_mutex_lock(&st->mu);
+  size_t queued = st->count;
+  size_t inflight = st->inflight;
+  pthread_mutex_unlock(&st->mu);
+
+  lua_createtable(L, 0, 7);
+  lua_pushlstring(L, hm->method.buf, hm->method.len);
+  lua_setfield(L, -2, "method");
+  lua_pushlstring(L, hm->uri.buf, hm->uri.len);
+  lua_setfield(L, -2, "uri");
+  lua_pushlstring(L, hm->query.buf, hm->query.len);
+  lua_setfield(L, -2, "query");
+  lua_pushlstring(L, hm->body.buf, hm->body.len);
+  lua_setfield(L, -2, "body");
+  lua_pushinteger(L, st->workers);
+  lua_setfield(L, -2, "workers");
+  lua_pushinteger(L, (lua_Integer)queued);
+  lua_setfield(L, -2, "queued");
+  lua_pushinteger(L, (lua_Integer)inflight);
+  lua_setfield(L, -2, "inflight");
+
+  if (lua_pcall(L, 1, 3, errfunc) != LUA_OK) {
+    const char *emsg = lua_tostring(L, -1);
+    server_log("ERROR", emsg ? emsg : "ui_api.handle failed");
+    lua_settop(L, 0);
+    mg_http_reply(c, 500, "Content-Type: application/json\r\n",
+                  "{\"error\":\"internal UI API error\"}\n");
+    return;
+  }
+
+  int status = (int)luaL_optinteger(L, -3, 200);
+  size_t resp_len = 0;
+  const char *resp_body = lua_tolstring(L, -2, &resp_len);
+  if (!resp_body) {
+    resp_body = "{}";
+    resp_len = 2;
+  }
+
+  /* Optional 3rd return value: job_id string to enqueue onto worker pool. */
+  if (lua_type(L, -1) == LUA_TSTRING) {
+    size_t jid_len = 0;
+    const char *jid = lua_tolstring(L, -1, &jid_len);
+    WebhookJob *job = calloc(1, sizeof(WebhookJob));
+    if (job) {
+      job->event = dup_mg_str(mg_str("__ui_job"));
+      job->delivery_id = dup_mg_str(mg_str_n(jid, jid_len));
+      job->body = dup_mg_str(mg_str("{}"));
+      job->body_len = 2;
+      if (!job->event || !job->delivery_id || !job->body ||
+          !queue_push(st, job)) {
+        job_free(job);
+        lua_settop(L, 0);
+        mg_http_reply(c, 503, "Content-Type: application/json\r\n",
+                      "{\"error\":\"worker queue full\"}\n");
+        return;
+      }
+    }
+  }
+
+  mg_printf(c,
+            "HTTP/1.1 %d OK\r\n"
+            "Content-Type: application/json\r\n"
+            "Cache-Control: no-store\r\n"
+            "Content-Length: %lu\r\n\r\n",
+            status, (unsigned long)resp_len);
+  if (resp_len > 0) {
+    mg_send(c, resp_body, resp_len);
+  }
+  lua_settop(L, 0);
+}
+
 static void http_server_ev(struct mg_connection *c, int ev, void *ev_data) {
   ServerState *st = (ServerState *)c->fn_data;
   if (ev != MG_EV_HTTP_MSG || !st) {
@@ -433,6 +746,37 @@ static void http_server_ev(struct mg_connection *c, int ev, void *ev_data) {
                   "{\"ok\":true,\"workers\":%d,\"queued\":%lu,\"inflight\":%lu}\n",
                   st->workers, (unsigned long)queued, (unsigned long)inflight);
     return;
+  }
+
+  if (mg_match(hm->uri, mg_str("/api/ui/#"), NULL)) {
+    handle_ui_api(c, st, hm);
+    return;
+  }
+
+  if (mg_strcasecmp(hm->method, mg_str("GET")) == 0 ||
+      mg_strcasecmp(hm->method, mg_str("HEAD")) == 0) {
+    if (mg_match(hm->uri, mg_str("/"), NULL) ||
+        mg_match(hm->uri, mg_str("/index.html"), NULL)) {
+      if (serve_static_file(c, st->web_dir, "index.html",
+                            "text/html; charset=utf-8")) {
+        return;
+      }
+    } else if (mg_match(hm->uri, mg_str("/style.css"), NULL)) {
+      if (serve_static_file(c, st->web_dir, "style.css",
+                            "text/css; charset=utf-8")) {
+        return;
+      }
+    } else if (mg_match(hm->uri, mg_str("/app.js"), NULL)) {
+      if (serve_static_file(c, st->web_dir, "app.js",
+                            "application/javascript; charset=utf-8")) {
+        return;
+      }
+    } else if (mg_match(hm->uri, mg_str("/logo.png"), NULL) ||
+               mg_match(hm->uri, mg_str("/favicon.png"), NULL)) {
+      if (serve_static_file(c, st->web_dir, "logo.png", "image/png")) {
+        return;
+      }
+    }
   }
 
   if (!is_webhook_uri(hm->uri)) {
@@ -544,8 +888,15 @@ int yg_server_run(const YgServerOpts *opts) {
   pthread_mutex_init(&st.mu, NULL);
   pthread_cond_init(&st.cv, NULL);
   st.lua_dir = opts->lua_dir;
+  st.web_dir = opts->web_dir ? opts->web_dir : "./web";
   st.webhook_secret = opts->webhook_secret;
   st.webhook_secret_len = secret_len;
+  st.ui_token = opts->ui_token;
+  st.ui_token_len = opts->ui_token ? strlen(opts->ui_token) : 0;
+  if (st.ui_token_len > 0) {
+    (void)compute_ui_session_cookie(st.ui_token, st.ui_token_len,
+                                    st.ui_session_cookie);
+  }
   st.allow_unsigned = opts->allow_unsigned;
   st.workers = workers;
 
@@ -609,6 +960,11 @@ int yg_server_run(const YgServerOpts *opts) {
 
   for (int i = 0; i < spawned; i++) {
     (void)pthread_join(tids[i], NULL);
+  }
+
+  if (st.ui_lua) {
+    lua_close(st.ui_lua);
+    st.ui_lua = NULL;
   }
 
   /* Free any unconsumed items (defensive). */

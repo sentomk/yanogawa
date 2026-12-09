@@ -1,0 +1,15 @@
+[Unit]
+Description=Yanogawa self-hosted PR reviewer and console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/sentomk/yanogawa
+ExecStart=/home/sentomk/yanogawa/yanogawa serve --config /home/sentomk/yanogawa/yanogawa.json
+Restart=on-failure
+RestartSec=3
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

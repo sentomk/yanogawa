@@ -424,4 +424,114 @@ function Client:resolve_review_thread(thread_id, installation_id)
   return self:graphql(query, { threadId = thread_id }, installation_id)
 end
 
+function Client:get_repo(owner, repo, installation_id)
+  return self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s", owner, repo),
+    installation_id = installation_id,
+  })
+end
+
+function Client:list_open_prs(owner, repo, installation_id, opts)
+  opts = opts or {}
+  local qs = "state=open&sort=updated&direction=desc&per_page=" .. tostring(opts.per_page or 30)
+  if opts.base and opts.base ~= "" then
+    qs = qs .. "&base=" .. M.url_encode_segment(opts.base)
+  end
+  return self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s/pulls?%s", owner, repo, qs),
+    installation_id = installation_id,
+  })
+end
+
+function Client:list_pr_reviews(owner, repo, pr_number, installation_id)
+  return self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s/pulls/%d/reviews?per_page=100", owner, repo, pr_number),
+    installation_id = installation_id,
+  })
+end
+
+function Client:get_combined_status(owner, repo, ref, installation_id)
+  return self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s/commits/%s/status", owner, repo, M.url_encode_segment(ref)),
+    installation_id = installation_id,
+  })
+end
+
+function Client:get_branch(owner, repo, branch, installation_id)
+  return self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s/branches/%s", owner, repo, M.url_encode_ref(branch)),
+    installation_id = installation_id,
+  })
+end
+
+function Client:get_branch_protection(owner, repo, branch, installation_id)
+  local data, err, status = self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s/branches/%s/protection", owner, repo, M.url_encode_ref(branch)),
+    allow_statuses = { [404] = true, [403] = true },
+    installation_id = installation_id,
+  })
+  if not data then
+    return nil, err
+  end
+  if status == 404 or status == 403 then
+    return nil, nil, status
+  end
+  return data, nil, status
+end
+
+function Client:get_branch_rules(owner, repo, branch, installation_id)
+  local data, err, status = self:request({
+    method = "GET",
+    path = string.format("/repos/%s/%s/rules/branches/%s", owner, repo, M.url_encode_ref(branch)),
+    allow_statuses = { [404] = true, [403] = true },
+    installation_id = installation_id,
+  })
+  if not data then
+    return nil, err
+  end
+  if status == 404 or status == 403 then
+    return {}, nil, status
+  end
+  return type(data) == "table" and data or {}, nil, status
+end
+
+function Client:list_review_threads(owner, repo, pr_number, installation_id)
+  local query = [[
+    query($owner: String!, $repo: String!, $number: Int!) {
+      repository(owner: $owner, name: $repo) {
+        pullRequest(number: $number) {
+          reviewThreads(first: 100) {
+            nodes {
+              id
+              isResolved
+              comments(first: 1) {
+                nodes {
+                  author { login }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]]
+  local data, err = self:graphql(query, {
+    owner = owner,
+    repo = repo,
+    number = pr_number,
+  }, installation_id)
+  if not data then
+    return nil, err
+  end
+  local pr = data.repository and data.repository.pullRequest
+  local nodes = pr and pr.reviewThreads and pr.reviewThreads.nodes
+  return type(nodes) == "table" and nodes or {}
+end
+
 return M

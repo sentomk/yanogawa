@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Yanogawa</title>
+<meta name="description" content="Yanogawa self-hosted PR reviewer console." />
+<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="stylesheet" type="text/css" href="/style.css" />
+</head>
+<body class="site">
+  <header class="site-head">
+    <a href="/"><img class="avatar" src="/logo.png" alt="Yanogawa" width="56" height="56" /></a>
+    <div class="head-meta">
+      <h1 class="site-title">Yanogawa</h1>
+      <nav class="nav" id="nav-tabs" role="tablist" aria-label="Views" hidden>
+        <button class="nav-btn" type="button" role="tab" data-tab="runs" aria-selected="true">Runs</button>
+        <button class="nav-btn" type="button" role="tab" data-tab="memories" aria-selected="false">Memories</button>
+        <button class="nav-btn" type="button" role="tab" data-tab="review" aria-selected="false">Review</button>
+        <button class="nav-btn" type="button" role="tab" data-tab="chat" aria-selected="false">Chat</button>
+      </nav>
+      <span class="head-sub" id="head-subtitle">PR reviewer console</span>
+    </div>
+  </header>
+
+  <main id="content">
+    <noscript>
+      <div class="notice-err">JavaScript is required to load live state.</div>
+    </noscript>
+
+    <div id="global-err" class="notice-err" hidden role="alert"></div>
+
+    <!-- Sign-in Gate -->
+    <section id="view-auth" class="auth-box" hidden>
+      <p>Enter your console token to access runs, memories, and interactive reviews.</p>
+      <div id="auth-err" class="notice-err" hidden role="alert"></div>
+      <form id="form-login">
+        <div class="primary-bar">
+          <input class="input input--mono" id="login-token" type="password" autocomplete="current-password" required placeholder="Console token" aria-label="Console token" />
+          <button class="btn btn--primary" type="submit" id="btn-login-submit">Sign in</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Authenticated Views -->
+    <div id="app-views" hidden>
+      <!-- TAB 1: Runs -->
+      <section id="tab-runs" class="tab-view">
+        <div class="summary-line">
+          <div class="summary-stats">
+            <span><strong id="stat-runs">0</strong> runs</span>
+            <span><strong id="stat-memories">0</strong> memories</span>
+            <span id="stat-model">-</span>
+          </div>
+          <button class="link-btn" type="button" id="btn-refresh">refresh</button>
+        </div>
+
+        <!-- Only shown when active merge locks exist -->
+        <div class="section" id="locks-section" hidden>
+          <div class="section-bar">
+            <h2 class="section-title">Active merge locks</h2>
+          </div>
+          <div id="locks-container"></div>
+        </div>
+
+        <div class="section">
+          <div class="section-bar">
+            <h2 class="section-title">Recent runs</h2>
+            <span class="mono muted" id="stat-tokens"></span>
+          </div>
+          <div id="runs-container"><p class="empty-state">Loading...</p></div>
+        </div>
+
+        <details class="fold" id="deliveries-fold">
+          <summary id="deliveries-summary">Webhook deliveries (0)</summary>
+          <div id="deliveries-container"></div>
+        </details>
+      </section>
+
+      <!-- TAB 2: Memories -->
+      <section id="tab-memories" class="tab-view" hidden>
+        <div class="section-bar">
+          <div class="section-controls">
+            <button class="link-btn" type="button" data-mem-filter="all" aria-pressed="true">all</button>
+            <button class="link-btn" type="button" data-mem-filter="public" aria-pressed="false">public</button>
+            <button class="link-btn" type="button" data-mem-filter="owner_only" aria-pressed="false">owner_only</button>
+          </div>
+          <button class="btn btn--primary btn--sm" type="button" id="btn-new-memory">New memory</button>
+        </div>
+
+        <div id="memory-editor" class="panel-box" hidden>
+          <form id="form-memory">
+            <input type="hidden" id="mem-id" />
+            <div class="form-grid">
+              <div class="field">
+                <label for="mem-scope">scope</label>
+                <select class="select" id="mem-scope">
+                  <option value="style">style</option>
+                  <option value="language">language</option>
+                  <option value="build">build</option>
+                  <option value="review_rule">review_rule</option>
+                  <option value="workflow">workflow</option>
+                  <option value="tone">tone</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="mem-topic">topic</label>
+                <input class="input input--mono" id="mem-topic" required placeholder="c.null_checks" />
+              </div>
+              <div class="field">
+                <label for="mem-visibility">visibility</label>
+                <select class="select" id="mem-visibility">
+                  <option value="public">public (all PRs)</option>
+                  <option value="owner_only">owner_only (your PRs only)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="mem-confidence">confidence</label>
+                <input class="input input--mono" id="mem-confidence" type="number" step="0.05" min="0" max="1" value="0.90" />
+              </div>
+              <div class="field field--full">
+                <label for="mem-rule">rule</label>
+                <textarea class="textarea" id="mem-rule" required placeholder="Write a concise, repo-agnostic engineering rule."></textarea>
+              </div>
+              <div class="field field--full">
+                <label for="mem-rationale">rationale (optional)</label>
+                <input class="input" id="mem-rationale" placeholder="Short reason why this matters." />
+              </div>
+            </div>
+            <div class="form-foot">
+              <div></div>
+              <div class="item-actions">
+                <button class="btn btn--sm" type="button" id="btn-mem-cancel">Cancel</button>
+                <button class="btn btn--primary btn--sm" type="submit" id="btn-mem-save">Save</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div id="memories-container"></div>
+      </section>
+
+      <!-- TAB 3: Review -->
+      <section id="tab-review" class="tab-view" hidden>
+        <form id="form-review">
+          <div class="primary-bar">
+            <input class="input input--mono" id="rev-pr" required placeholder="sentomk/anybind#6" aria-label="Pull request" />
+            <button class="btn btn--primary" type="submit" id="btn-rev-run">Run review</button>
+          </div>
+          <div class="form-foot">
+            <label class="check-label">
+              <input type="checkbox" id="rev-dry-run" checked />
+              dry-run (do not post to GitHub)
+            </label>
+            <span class="st st--muted" id="rev-status-chip">idle</span>
+          </div>
+
+          <details class="fold">
+            <summary>Options</summary>
+            <div class="panel-box">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="rev-install">installation id</label>
+                  <input class="input input--mono" id="rev-install" placeholder="189012556" />
+                </div>
+                <div class="field">
+                  <label for="rev-effort">reasoning effort</label>
+                  <select class="select" id="rev-effort">
+                    <option value="high">high</option>
+                    <option value="medium">medium</option>
+                    <option value="low">low</option>
+                    <option value="">disabled</option>
+                  </select>
+                </div>
+                <div class="field field--full">
+                  <label for="rev-model">model override</label>
+                  <input class="input input--mono" id="rev-model" placeholder="anthropic/claude-sonnet-5.5" />
+                </div>
+              </div>
+            </div>
+          </details>
+        </form>
+
+        <div id="rev-err" class="notice-err" hidden role="alert" style="margin-top: 16px;"></div>
+
+        <div class="output-wrap" id="rev-output-wrap" hidden>
+          <div class="output-meta">
+            <span id="rev-meta"></span>
+          </div>
+          <pre class="output-pre" id="rev-output"></pre>
+        </div>
+      </section>
+
+      <!-- TAB 4: Chat -->
+      <section id="tab-chat" class="tab-view" hidden>
+        <div class="chat-log" id="chat-log">
+          <p class="empty-state">Ask Yanogawa to check a snippet or discuss a review preference.</p>
+        </div>
+
+        <form id="form-chat">
+          <div id="chat-err" class="notice-err" hidden role="alert"></div>
+          <textarea class="textarea" id="chat-input" required placeholder="Message Yanogawa..." aria-label="Message"></textarea>
+          <div class="form-foot">
+            <div class="section-controls">
+              <label class="check-label">
+                <input type="checkbox" id="chat-owner-mode" checked />
+                owner mode
+              </label>
+              <button class="link-btn" type="button" id="btn-chat-clear">clear</button>
+            </div>
+            <button class="btn btn--primary" type="submit" id="btn-chat-send">Send</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-foot">
+    <span>yanogawa</span>
+    <button class="link-btn" type="button" id="btn-logout" hidden>sign out</button>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

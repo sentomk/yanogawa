@@ -4,7 +4,21 @@
 
 local M = {}
 
-M.SCHEMA_VERSION = 1
+M.SCHEMA_VERSION = 2
+
+local MIGRATION_V2 = [[
+CREATE TABLE IF NOT EXISTS ui_jobs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('review', 'chat')),
+  status TEXT NOT NULL DEFAULT 'queued'
+    CHECK (status IN ('queued', 'running', 'done', 'failed')),
+  request_json TEXT NOT NULL,
+  result_json TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+]]
 
 local MIGRATION_V1 = [[
 CREATE TABLE IF NOT EXISTS memories (
@@ -88,6 +102,10 @@ function M.migrate(conn)
     if ver < 1 then
       assert(c:exec(MIGRATION_V1))
       assert(c:exec("PRAGMA user_version = 1;"))
+    end
+    if ver < 2 then
+      assert(c:exec(MIGRATION_V2))
+      assert(c:exec("PRAGMA user_version = 2;"))
     end
     return M.SCHEMA_VERSION
   end)

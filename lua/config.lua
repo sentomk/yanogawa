@@ -1,5 +1,5 @@
 -- Runtime configuration loader for Yanogawa.
--- Precedence: explicit overrides > process environment > optional env file > defaults.
+-- Precedence: explicit overrides > process environment > yanogawa.json > defaults.
 
 local M = {}
 
@@ -7,6 +7,7 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+-- Kept for compatibility with existing tests and optional env files.
 function M.parse_dotenv(text)
   local env = {}
   if type(text) ~= "string" then
@@ -38,53 +39,115 @@ function M.parse_dotenv(text)
   return env
 end
 
+local function parse_bool(val, default_val)
+  if type(val) == "boolean" then
+    return val
+  end
+  if type(val) == "string" then
+    local lower = val:lower()
+    if lower == "1" or lower == "true" or lower == "yes" then
+      return true
+    end
+    if lower == "0" or lower == "false" or lower == "no" then
+      return false
+    end
+  end
+  return default_val
+end
+
 function M.load(overrides)
   local ov = overrides or {}
-  local file_env = {}
+  local jcfg = {}
 
-  local env_file = ov.env_file or sys.getenv("YANOGAWA_ENV_FILE")
-  if env_file and env_file ~= "" then
-    local text, err = sys.read_file(env_file)
+  local cfg_path = ov.config_path or sys.getenv("YANOGAWA_CONFIG")
+  if cfg_path and cfg_path ~= "" then
+    local text, err = sys.read_file(cfg_path)
     if not text then
-      return nil, "failed to read env file '" .. env_file .. "': " .. tostring(err)
+      return nil, "failed to read config '" .. cfg_path .. "': " .. tostring(err)
     end
-    file_env = M.parse_dotenv(text)
+    local decoded, derr = json.decode(text)
+    if not decoded or type(decoded) ~= "table" then
+      return nil, "invalid JSON in '" .. cfg_path .. "': " .. tostring(derr)
+    end
+    jcfg = decoded
+  else
+    local text = sys.read_file("./yanogawa.json")
+    if text then
+      local decoded = json.decode(text)
+      if type(decoded) == "table" then
+        jcfg = decoded
+      end
+    end
   end
 
-  local function pick(field, env_name, default_val)
+  local gh = type(jcfg.github) == "table" and jcfg.github or {}
+  local or_cfg = type(jcfg.openrouter) == "table" and jcfg.openrouter or {}
+  local auto = type(jcfg.automation) == "table" and jcfg.automation or {}
+
+  local function pick_str(field, env_name, json_val, default_val)
     if ov[field] ~= nil then
       return ov[field]
     end
-    local v = sys.getenv(env_name)
-    if v ~= nil and v ~= "" then
-      return v
+    if env_name then
+      local v = sys.getenv(env_name)
+      if v ~= nil and v ~= "" then
+        return v
+      end
     end
-    local fv = file_env[env_name]
-    if fv ~= nil and fv ~= "" then
-      return fv
+    if json_val ~= nil and json_val ~= "" then
+      return tostring(json_val)
     end
     return default_val
   end
 
+  local function pick_bool(field, env_name, json_val, default_val)
+    if ov[field] ~= nil then
+      return parse_bool(ov[field], default_val)
+    end
+    if env_name then
+      local v = sys.getenv(env_name)
+      if v ~= nil and v ~= "" then
+        return parse_bool(v, default_val)
+      end
+    end
+    if json_val ~= nil then
+      return parse_bool(json_val, default_val)
+    end
+    return default_val
+  end
+
+  local default_install = ov.default_installation_id
+    or tonumber(sys.getenv("YANOGAWA_DEFAULT_INSTALLATION_ID"))
+    or tonumber(gh.default_installation_id)
+
   local cfg = {
-    owner = pick("owner", "YANOGAWA_OWNER", "sentomk"),
-    bot_login = pick("bot_login", "YANOGAWA_BOT_LOGIN", "yanogawa[bot]"),
-    github_api_base = pick("github_api_base", "GITHUB_API_BASE", "https://api.github.com"),
-    github_app_id = pick("github_app_id", "GITHUB_APP_ID", nil),
-    github_private_key_path = pick("github_private_key_path", "GITHUB_PRIVATE_KEY_PATH", nil),
-    github_private_key = pick("github_private_key", "GITHUB_PRIVATE_KEY", nil),
-    github_token = pick("github_token", "GITHUB_TOKEN", nil),
-    github_webhook_secret = pick("github_webhook_secret", "GITHUB_WEBHOOK_SECRET", nil),
-    openrouter_api_base = pick("openrouter_api_base", "OPENROUTER_API_BASE", "https://openrouter.ai/api/v1"),
-    openrouter_api_key = pick("openrouter_api_key", "OPENROUTER_API_KEY", nil),
-    review_model = pick("review_model", "YANOGAWA_REVIEW_MODEL", "anthropic/claude-sonnet-5.5"),
-    review_reasoning_effort = pick("review_reasoning_effort", "YANOGAWA_REVIEW_REASONING_EFFORT", "high"),
-    weak_model = pick("weak_model", "YANOGAWA_WEAK_MODEL", "anthropic/claude-haiku-5.5"),
-    db_path = pick("db_path", "YANOGAWA_DB_PATH", "./yanogawa.sqlite3"),
-    worktree_root = pick("worktree_root", "YANOGAWA_WORKTREE_ROOT", "/tmp/yanogawa-worktrees"),
+    owner = pick_str("owner", "YANOGAWA_OWNER", jcfg.owner, "sentomk"),
+    bot_login = pick_str("bot_login", "YANOGAWA_BOT_LOGIN", jcfg.bot_login, "yanogawa[bot]"),
+    github_api_base = pick_str("github_api_base", "GITHUB_API_BASE", gh.api_base, "https://api.github.com"),
+    github_app_id = pick_str("github_app_id", "GITHUB_APP_ID", gh.app_id, nil),
+    github_private_key_path = pick_str("github_private_key_path", "GITHUB_PRIVATE_KEY_PATH", gh.private_key_path, nil),
+    github_private_key = pick_str("github_private_key", "GITHUB_PRIVATE_KEY", gh.private_key, nil),
+    github_token = pick_str("github_token", "GITHUB_TOKEN", gh.token, nil),
+    github_webhook_secret = pick_str("github_webhook_secret", "GITHUB_WEBHOOK_SECRET", gh.webhook_secret, nil),
+    default_installation_id = default_install,
+    openrouter_api_base = pick_str("openrouter_api_base", "OPENROUTER_API_BASE", or_cfg.api_base, "https://openrouter.ai/api/v1"),
+    openrouter_api_key = pick_str("openrouter_api_key", "OPENROUTER_API_KEY", or_cfg.api_key, nil),
+    review_model = pick_str("review_model", "YANOGAWA_REVIEW_MODEL", or_cfg.review_model, "anthropic/claude-sonnet-5.5"),
+    review_reasoning_effort = pick_str("review_reasoning_effort", "YANOGAWA_REVIEW_REASONING_EFFORT", or_cfg.review_reasoning_effort, "high"),
+    weak_model = pick_str("weak_model", "YANOGAWA_WEAK_MODEL", or_cfg.weak_model, "anthropic/claude-haiku-5.5"),
+    db_path = pick_str("db_path", "YANOGAWA_DB_PATH", jcfg.db_path, "./yanogawa.sqlite3"),
+    worktree_root = pick_str("worktree_root", "YANOGAWA_WORKTREE_ROOT", jcfg.worktree_root, "/tmp/yanogawa-worktrees"),
+
+    auto_review_on_ci_pass = pick_bool("auto_review_on_ci_pass", "YANOGAWA_AUTO_REVIEW", auto.auto_review_on_ci_pass, true),
+    auto_ci_feedback_on_fail = pick_bool("auto_ci_feedback_on_fail", "YANOGAWA_AUTO_CI_FEEDBACK", auto.auto_ci_feedback_on_fail, true),
+    auto_merge_enabled = pick_bool("auto_merge_enabled", "YANOGAWA_AUTO_MERGE", auto.auto_merge_enabled, true),
+    auto_merge_require_base_ci = pick_bool("auto_merge_require_base_ci", "YANOGAWA_AUTO_MERGE_REQUIRE_BASE_CI", auto.auto_merge_require_base_ci, true),
+    auto_merge_method = pick_str("auto_merge_method", "YANOGAWA_AUTO_MERGE_METHOD", auto.auto_merge_method, "squash"),
+    auto_delete_branch = pick_bool("auto_delete_branch", "YANOGAWA_AUTO_DELETE_BRANCH", auto.auto_delete_branch, true),
+    auto_distill_memories = pick_bool("auto_distill_memories", "YANOGAWA_AUTO_DISTILL_MEMORIES", auto.auto_distill_memories, true),
+    feedback_on_draft_pr = pick_bool("feedback_on_draft_pr", "YANOGAWA_FEEDBACK_ON_DRAFT", auto.feedback_on_draft_pr, false),
   }
 
-  -- Strip trailing slashes from API base URLs so path joins stay clean.
   cfg.github_api_base = cfg.github_api_base:gsub("/+$", "")
   cfg.openrouter_api_base = cfg.openrouter_api_base:gsub("/+$", "")
 
