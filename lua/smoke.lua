@@ -1,0 +1,11 @@
+assert(os == nil, "os library must be disabled")
+assert(io == nil, "io library must be disabled")
+assert(debug == nil, "debug library must be disabled")
+assert(dofile == nil, "dofile must be disabled")
+assert(loadfile == nil, "loadfile must be disabled")
+assert(package.loadlib == nil, "package.loadlib must be disabled")
+assert(package.cpath == "", "package.cpath must be empty")
+assert(package.searchers[3] == nil, "C searcher must be removed")
+assert(package.searchers[4] == nil, "all-in-one C searcher must be removed")
+
+print("yanogawa runtime ok (" .. _VERSION .. ")")

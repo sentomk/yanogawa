@@ -1,0 +1,88 @@
+const std = @import("std");
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const mod = b.createModule(.{
+        .root_source_file = null,
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+
+    const exe = b.addExecutable(.{
+        .name = "yanogawa",
+        .root_module = mod,
+    });
+
+    mod.addIncludePath(b.path("src"));
+    mod.addIncludePath(b.path("third_party/lua"));
+
+    // Compile Lua 5.5 core amd safe standard libraries only.
+    // Omit liolib.c, loslib.c, ldblib.c, linit.c, and dlopen support.
+    const lua_flags: []const []const u8 = &.{
+        "-std=c99",
+        "-DLUA_USE_POSIX",
+        "-Wno-deprecated-declarations",
+    };
+    mod.addCSourceFiles(.{
+        .root = b.path("third_party/lua"),
+        .files = &.{
+            // Core VM
+            "lapi.c",
+            "lcode.c",
+            "lctype.c",
+            "ldebug.c",
+            "ldo.c",
+            "ldump.c",
+            "lfunc.c",
+            "lgc.c",
+            "llex.c",
+            "lmem.c",
+            "lobject.c",
+            "lopcodes.c",
+            "lparser.c",
+            "lstate.c",
+            "lstring.c",
+            "ltable.c",
+            "ltm.c",
+            "lundump.c",
+            "lvm.c",
+            "lzio.c",
+            // Safe standard libraries
+            "lauxlib.c",
+            "lbaselib.c",
+            "lcorolib.c",
+            "lmathlib.c",
+            "loadlib.c",
+            "lstrlib.c",
+            "ltablib.c",
+            "lutf8lib.c",
+        },
+        .flags = lua_flags,
+    });
+
+    const c_flags: []const []const u8 = &.{
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+    };
+    mod.addCSourceFiles(.{
+        .root = b.path("src"),
+        .files = &.{
+            "main.c",
+            "lua_env.c",
+        },
+        .flags = c_flags,
+    });
+
+    b.installArtifact(exe);
+
+    const run_cmd = b.addRunArtifact(exe);
+    run_cmd.step.dependOn(b.getInstallStep());
+    run_cmd.addPassthruArgs();
+    const run_step = b.step("run", "Run yanogawa");
+    run_step.dependOn(&run_cmd.step);
+}
