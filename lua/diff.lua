@@ -140,7 +140,8 @@ function M.parse(raw_diff)
     end
   end
 
-  for raw_line in (raw_diff .. "\n"):gmatch("([^\n]*)\n") do
+  local diff_text = raw_diff:sub(-1) == "\n" and raw_diff or (raw_diff .. "\n")
+  for raw_line in diff_text:gmatch("([^\n]*)\n") do
     local line = raw_line:gsub("\r$", "")
 
     if line:sub(1, 11) == "diff --git " then

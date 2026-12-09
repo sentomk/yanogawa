@@ -11,6 +11,9 @@
  */
 lua_State *yg_lua_new(const char *lua_dir);
 
+/* Populate the global `arg` table (arg[0] = prog, arg[1..argc-1] = args). */
+void yg_lua_set_args(lua_State *L, int argc, char **argv);
+
 /* Evaluate a Lua chunk or file with traceback reporting. Returns 0 on success.
  */
 int yg_lua_eval_string(lua_State *L, const char *code, const char *chunk_name);

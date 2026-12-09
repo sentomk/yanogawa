@@ -99,6 +99,15 @@ lua_State *yg_lua_new(const char *lua_dir) {
   return L;
 }
 
+void yg_lua_set_args(lua_State *L, int argc, char **argv) {
+  lua_createtable(L, argc > 0 ? argc - 1 : 0, 1);
+  for (int i = 0; i < argc; i++) {
+    lua_pushstring(L, argv[i] ? argv[i] : "");
+    lua_rawseti(L, -2, (lua_Integer)i);
+  }
+  lua_setglobal(L, "arg");
+}
+
 static int run_protected(lua_State *L, int load_status) {
   if (load_status != LUA_OK) {
     fprintf(stderr, "yanogawa: %s\n", lua_tostring(L, -1));
