@@ -19,6 +19,7 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("third_party/lua"));
     mod.addIncludePath(b.path("third_party/yyjson"));
+    mod.addIncludePath(b.path("third_party/sqlite"));
 
     const os_tag = target.result.os.tag;
 
@@ -79,6 +80,24 @@ pub fn build(b: *std.Build) void {
         },
     });
 
+    mod.addCSourceFiles(.{
+        .root = b.path("third_party/sqlite"),
+        .files = &.{
+            "sqlite3.c",
+        },
+        .flags = &.{
+            "-std=c99",
+            "-DSQLITE_THREADSAFE=1",
+            "-DSQLITE_DEFAULT_FOREIGN_KEYS=1",
+            "-DSQLITE_DEFAULT_MEMSTATUS=0",
+            "-DSQLITE_DQS=0",
+            "-DSQLITE_OMIT_DEPRECATED",
+            "-DSQLITE_OMIT_LOAD_EXTENSION",
+            "-DSQLITE_ENABLE_FTS5",
+            "-Wno-deprecated-declarations",
+        },
+    });
+
     const c_flags: []const []const u8 = &.{
         "-std=c11",
         "-Wall",
@@ -90,6 +109,7 @@ pub fn build(b: *std.Build) void {
         .files = &.{
             "main.c",
             "lua_env.c",
+            "mod_db.c",
             "mod_json.c",
             "mod_sandbox.c",
         },
