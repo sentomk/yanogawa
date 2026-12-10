@@ -1,0 +1,56 @@
+<p align="center">
+  <img src="web/logo.png" alt="Yanogawa" width="128" />
+</p>
+
+<h1 align="center">Yanogawa</h1>
+
+<p align="center">Bye by Yanogawa.</p>
+
+## Build
+
+Requires Zig (`0.17+`). All C dependencies (Lua 5.5, SQLite, yyjson, Mongoose, Mbed TLS) are vendored in `third_party/`.
+
+```sh
+# Local build
+zig build
+
+# Release build
+zig build -Doptimize=ReleaseSafe
+
+# Cross-compile static Linux binary
+zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
+```
+
+Format check:
+
+```sh
+./scripts/fmt.sh --check
+```
+
+## Deploy
+
+1. Prepare configuration from `yanogawa.example.json`:
+
+```sh
+cp yanogawa.example.json yanogawa.json
+```
+
+Fill in `github` (`app_id`, `webhook_secret`, `private_key_path`, `default_installation_id`), `openrouter.api_key`, and `ui_token`.
+
+2. Upload `zig-out/bin/yanogawa`, `lua/`, `web/`, `yanogawa.json`, and the GitHub App `.pem` key to the target directory (e.g. `~/yanogawa`).
+
+3. Run directly or install the systemd user unit and Nginx reverse proxy from `deploy/`:
+
+```sh
+# Direct run
+./yanogawa serve --config ./yanogawa.json
+
+# systemd user service
+mkdir -p ~/.config/systemd/user
+cp deploy/yanogawa.service ~/.config/systemd/user/
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now yanogawa
+```
+
+Point Nginx to `127.0.0.1:3000` using `deploy/yanogawa.sentomk.me.nginx.conf` as a template, and configure the GitHub App webhook URL to `/api/v1/github_webhooks`.
