@@ -327,6 +327,26 @@ function Client:upsert_persistent_comment(owner, repo, pr_number, marker, body, 
   return self:create_issue_comment(owner, repo, pr_number, body, installation_id)
 end
 
+-- Update an existing persistent comment if one already exists; return nil
+-- without creating a new comment when none is found.
+function Client:update_existing_persistent_comment(owner, repo, pr_number, marker, body, installation_id)
+  local comments, err = self:list_issue_comments(owner, repo, pr_number, installation_id)
+  if not comments then
+    return nil, err
+  end
+
+  local bot_login = (self.cfg.bot_login or ""):lower()
+  for i = #comments, 1, -1 do
+    local c = comments[i]
+    local login = (c.user and c.user.login or ""):lower()
+    if (bot_login == "" or login == bot_login) and type(c.body) == "string" and c.body:find(marker, 1, true) then
+      return self:update_issue_comment(owner, repo, c.id, body, installation_id)
+    end
+  end
+
+  return nil, nil
+end
+
 function Client:submit_review(owner, repo, pr_number, commit_id, event, body, comments, installation_id)
   local payload = {
     commit_id = commit_id,

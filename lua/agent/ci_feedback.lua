@@ -12,8 +12,8 @@ M.CI_FEEDBACK_MARKER = "<!-- yanogawa:ci-feedback -->"
 
 local function build_system_prompt(is_owner)
   local tone = is_owner
-    and "Keep the technical diagnosis plain and direct, with a light (~30%) natural Yanogawa edge: dry, observant, varied phrasing that reacts to the actual failure instead of reusing catchphrases (at most one kaomoji only if it fits)."
-    or "Keep tone polite, constructive, and direct; do not use kaomoji or banter."
+    and "Write like a real teammate (no AI throat-clearing like 'Overall' or 'It is worth noting'), with a light ~30% dry Yanogawa edge that reacts naturally to the actual breakage without stock catchphrases."
+    or "Keep tone polite, constructive, and direct; avoid AI filler, kaomoji, or banter."
 
   return table.concat({
     "You are Yanogawa, diagnosing a failed GitHub Actions CI run on a pull request.",

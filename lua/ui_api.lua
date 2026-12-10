@@ -343,11 +343,13 @@ function M.run_job(job_id)
       if not res then
         error(rerr or "review failed", 0)
       end
+      local is_clean_approve = (res.review.verdict == "approve") and (#(res.review.comments or {}) == 0)
       return {
         verdict = res.review.verdict,
         summary = res.review.summary,
         comments = json.array(res.review.comments or {}),
-        rendered_comment = res.rendered_comment,
+        rendered_comment = is_clean_approve and res.github_review_body or res.rendered_comment,
+        github_review_body = res.github_review_body,
         model = res.model,
         turns = res.turns,
         usage = res.usage,

@@ -102,7 +102,7 @@ local function build_tool_definitions()
             },
             summary = {
               type = "string",
-              description = "Concise review summary for the persistent PR comment in English (1-3 short sentences on a clean approve, no verification checklist narration, no emojis or em-dashes).",
+              description = "PR review message in English. If there are issues, explain them directly. If approving with zero findings, write ONLY 1-2 ultra-short lines (no technical recap, no diff summary, no 'Approved by Yanogawa.' prefix). No emojis or em-dashes.",
             },
             review_note = {
               type = "string",
@@ -659,20 +659,34 @@ function M.run(opts)
   local github_review_body = prompts.render_github_review_body(review, render_ctx)
 
   -- 6. Publish to GitHub unless dry_run is enabled.
+  local is_clean_approve = (review.verdict == "approve") and (#(review.comments or {}) == 0)
   local published_comment_id = nil
   local published_review = nil
   if not dry_run then
-    local comment_res, cerr = gh:upsert_persistent_comment(
-      opts.owner, opts.repo, pr_num, prompts.REVIEW_MARKER, rendered_comment, opts.installation_id
-    )
-    if not comment_res then
-      if conn and run_id then
-        conn:execute("UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?", { run_id })
+    if is_clean_approve then
+      -- Clean first-pass approvals only post the GitHub APPROVE review card.
+      -- If an earlier review round left a persistent comment, update it cleanly.
+      local comment_res, cerr = gh:update_existing_persistent_comment(
+        opts.owner, opts.repo, pr_num, prompts.REVIEW_MARKER, rendered_comment, opts.installation_id
+      )
+      if cerr then
+        sys.log("WARN", "failed to check/update existing review comment: " .. tostring(cerr))
+      elseif comment_res then
+        published_comment_id = comment_res.id
       end
-      cleanup_resources()
-      return nil, "failed to publish review comment: " .. tostring(cerr)
+    else
+      local comment_res, cerr = gh:upsert_persistent_comment(
+        opts.owner, opts.repo, pr_num, prompts.REVIEW_MARKER, rendered_comment, opts.installation_id
+      )
+      if not comment_res then
+        if conn and run_id then
+          conn:execute("UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?", { run_id })
+        end
+        cleanup_resources()
+        return nil, "failed to publish review comment: " .. tostring(cerr)
+      end
+      published_comment_id = comment_res.id
     end
-    published_comment_id = comment_res.id
 
     local gh_inline = {}
     for i = 1, #(review.comments or {}) do

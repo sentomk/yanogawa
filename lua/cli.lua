@@ -164,7 +164,12 @@ local function cmd_review(args)
     die("review failed: " .. tostring(err))
   end
 
-  print(res.rendered_comment)
+  local is_clean_approve = (res.review.verdict == "approve") and (#(res.review.comments or {}) == 0)
+  if is_clean_approve then
+    print(res.github_review_body)
+  else
+    print(res.rendered_comment)
+  end
   print("")
   print(string.format(
     "[yanogawa] model=%s turns=%d tokens=%d (in=%d out=%d) memories=%d dry_run=%s",

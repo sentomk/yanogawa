@@ -394,6 +394,91 @@ do
   assert(run_row.status == "completed" and run_row.comment_id == 8801)
 end
 
+-- 3. Clean owner approve live-publish path: skips creating an issue comment,
+--    submits only a single concise APPROVE review card.
+do
+  local gh_calls = { issue_comment_posted = false, review_body = nil }
+
+  local function mock_clean_llm(_req)
+    return {
+      status = 200,
+      headers = { ["content-type"] = "application/json" },
+      body = json.encode({
+        model = "anthropic/claude-sonnet-5.5",
+        choices = json.array({
+          {
+            finish_reason = "tool_calls",
+            message = {
+              role = "assistant",
+              content = json.null,
+              tool_calls = json.array({
+                {
+                  id = "a1",
+                  type = "function",
+                  ["function"] = {
+                    name = "submit_review",
+                    arguments = json.encode({
+                      verdict = "approve",
+                      summary = "Fine, it looks clean.\nMerge it before I change my mind. (￣^￣)",
+                      comments = json.array({}),
+                    }),
+                  },
+                },
+              }),
+            },
+          },
+        }),
+        usage = { prompt_tokens = 100, completion_tokens = 20, total_tokens = 120 },
+      }),
+    }
+  end
+
+  local function mock_clean_gh_http(req)
+    if req.url:find("/issues/12/comments", 1, true) and req.method == "GET" then
+      return { status = 200, headers = { ["content-type"] = "application/json" }, body = "[]" }
+    end
+    if req.url:find("/issues/12/comments", 1, true) and req.method == "POST" then
+      gh_calls.issue_comment_posted = true
+      error("clean first-pass approve must not create an issue comment")
+    end
+    if req.url:find("/pulls/12/reviews", 1, true) and req.method == "POST" then
+      local p = assert(json.decode(req.body))
+      assert(p.event == "APPROVE")
+      gh_calls.review_body = p.body
+      return {
+        status = 200,
+        headers = { ["content-type"] = "application/json" },
+        body = json.encode({ id = 9902, state = "APPROVED" }),
+      }
+    end
+    error("unexpected GitHub call: " .. req.method .. " " .. req.url)
+  end
+
+  local res = assert(review_agent.run({
+    cfg = cfg,
+    db_conn = conn,
+    github_client = github.new(cfg, { http_request = mock_clean_gh_http, backoff_ms = 0 }),
+    llm_client = llm.new(cfg, { http_request = mock_clean_llm, backoff_ms = 0 }),
+    owner = "sentomk",
+    repo = "yanogawa",
+    pr = {
+      number = 12,
+      title = "Tiny clean fix",
+      body = "Fix typo.",
+      user = { login = "sentomk" },
+      base = { ref = "main" },
+      head = { ref = "fix/typo", sha = "12345678abcd" },
+    },
+    raw_diff = sample_diff,
+    worktree_path = wt.path,
+    dry_run = false,
+  }))
+
+  assert(gh_calls.issue_comment_posted == false)
+  assert(gh_calls.review_body == "Approved by Yanogawa.\n\nFine, it looks clean.\nMerge it before I change my mind. (￣^￣)")
+  assert(res.published_comment_id == nil)
+end
+
 wt:cleanup()
 assert(git.remove_dir(wt_root) == true)
 
