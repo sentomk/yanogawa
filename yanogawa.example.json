@@ -20,7 +20,8 @@
     "api_key": "sk-or-v1-replace-me",
     "review_model": "anthropic/claude-sonnet-5.5",
     "review_reasoning_effort": "high",
-    "weak_model": "anthropic/claude-haiku-5.5"
+    "weak_model": "anthropic/claude-haiku-5.5",
+    "decision_model": "typesafe/jev-1.14"
   },
   "automation": {
     "auto_review_on_ci_pass": true,

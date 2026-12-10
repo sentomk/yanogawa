@@ -107,7 +107,10 @@ local function handle_issue_comment(ctx)
     return true
   end
   if not is_authorized_commenter(payload, ctx.cfg) then
-    sys.log("INFO", string.format("ignoring /%s from unauthorized user on %s#%s", cmd, ctx.repo, tostring(ctx.pr_number)))
+    sys.log(
+      "INFO",
+      string.format("ignoring /%s from unauthorized user on %s#%s", cmd, ctx.repo, tostring(ctx.pr_number))
+    )
     return true
   end
 
@@ -223,7 +226,9 @@ local function handle_ci_completed(ctx)
       local cur_sha = pr.head and pr.head.sha
       if cur_sha == head_sha and (pr.draft ~= true or ctx.cfg.feedback_on_draft_pr) then
         local base_branch = pr.base and pr.base.ref
-        local req_checks = base_branch and gates.get_required_checks(ctx.gh, owner, repo, base_branch, ctx.installation_id) or nil
+        local req_checks = base_branch
+            and gates.get_required_checks(ctx.gh, owner, repo, base_branch, ctx.installation_id)
+          or nil
         local ci, ci_err = gates.evaluate_ci(ctx.gh, owner, repo, head_sha, {
           cfg = ctx.cfg,
           installation_id = ctx.installation_id,
@@ -232,7 +237,10 @@ local function handle_ci_completed(ctx)
         if ci then
           if ci.status == "passed" and ctx.cfg.auto_review_on_ci_pass then
             if not has_existing_run(ctx.conn, ctx.repo, pr_num, head_sha, "review") then
-              sys.log("INFO", string.format("CI passed -> running auto /review on %s#%d@%s", ctx.repo, pr_num, head_sha:sub(1, 8)))
+              sys.log(
+                "INFO",
+                string.format("CI passed -> running auto /review on %s#%d@%s", ctx.repo, pr_num, head_sha:sub(1, 8))
+              )
               local res, rerr = review_agent.run({
                 cfg = ctx.cfg,
                 db_conn = ctx.conn,
@@ -273,7 +281,15 @@ local function handle_ci_completed(ctx)
             end
           elseif ci.status == "failed" and not ci.has_pending and ctx.cfg.auto_ci_feedback_on_fail then
             if not has_existing_run(ctx.conn, ctx.repo, pr_num, head_sha, "ci_feedback") then
-              sys.log("INFO", string.format("CI failed -> running auto /ci_feedback on %s#%d@%s", ctx.repo, pr_num, head_sha:sub(1, 8)))
+              sys.log(
+                "INFO",
+                string.format(
+                  "CI failed -> running auto /ci_feedback on %s#%d@%s",
+                  ctx.repo,
+                  pr_num,
+                  head_sha:sub(1, 8)
+                )
+              )
               local _, ferr = ci_feedback.run({
                 cfg = ctx.cfg,
                 gh = ctx.gh,
@@ -286,7 +302,10 @@ local function handle_ci_completed(ctx)
                 installation_id = ctx.installation_id,
               })
               if ferr then
-                sys.log("ERROR", string.format("auto /ci_feedback failed on %s#%d: %s", ctx.repo, pr_num, tostring(ferr)))
+                sys.log(
+                  "ERROR",
+                  string.format("auto /ci_feedback failed on %s#%d: %s", ctx.repo, pr_num, tostring(ferr))
+                )
               end
             end
           end
@@ -331,8 +350,17 @@ local function handle_review_or_thread(ctx)
     pr_number = ctx.pr_number,
     installation_id = ctx.installation_id,
   })
-  sys.log("INFO", string.format("auto-merge recheck after %s on %s#%d: merged=%s (%s)",
-    ctx.event, ctx.repo, ctx.pr_number, tostring(ok), tostring(reason)))
+  sys.log(
+    "INFO",
+    string.format(
+      "auto-merge recheck after %s on %s#%d: merged=%s (%s)",
+      ctx.event,
+      ctx.repo,
+      ctx.pr_number,
+      tostring(ok),
+      tostring(reason)
+    )
+  )
   return true
 end
 
@@ -366,8 +394,36 @@ local function handle_pull_request(ctx)
       pr = pr,
       installation_id = ctx.installation_id,
     })
-    if res and (res.stored or 0) > 0 then
-      sys.log("INFO", string.format("distilled %d memory rule(s) from merged %s#%d", res.stored, ctx.repo, pr.number))
+    if res then
+      if (res.stored or 0) > 0 then
+        sys.log(
+          "INFO",
+          string.format(
+            "distilled %d memory rule(s) from merged %s#%d (parsed=%d rejected=%d)",
+            res.stored,
+            ctx.repo,
+            pr.number,
+            res.parsed or 0,
+            res.rejected or 0
+          )
+        )
+      elseif res.skipped then
+        sys.log(
+          "INFO",
+          string.format("memory distillation skipped for %s#%d: %s", ctx.repo, pr.number, tostring(res.skipped))
+        )
+      else
+        sys.log(
+          "INFO",
+          string.format(
+            "memory distillation stored 0 rules for %s#%d (parsed=%d rejected=%d)",
+            ctx.repo,
+            pr.number,
+            res.parsed or 0,
+            res.rejected or 0
+          )
+        )
+      end
     elseif derr then
       sys.log("WARN", "memory distillation failed: " .. tostring(derr))
     end
@@ -428,8 +484,7 @@ function M.handle(job)
     return
   end
 
-  local installation_id = (payload.installation and tonumber(payload.installation.id))
-    or cfg.default_installation_id
+  local installation_id = (payload.installation and tonumber(payload.installation.id)) or cfg.default_installation_id
   local gh = github.new(cfg)
 
   local ok, run_err = pcall(M.dispatch, {

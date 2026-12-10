@@ -44,7 +44,10 @@ do
         status = 200,
         headers = { ["content-type"] = "application/json" },
         body = json.encode(json.array({
-          { type = "required_status_checks", parameters = { required_status_checks = json.array({ { context = "lint" } }) } },
+          {
+            type = "required_status_checks",
+            parameters = { required_status_checks = json.array({ { context = "lint" } }) },
+          },
         })),
       }
     end
@@ -78,7 +81,13 @@ do
           check_runs = json.array({
             { id = 1, name = "PR Gate", status = "completed", conclusion = "success" },
             { id = 2, name = "lint", status = "completed", conclusion = "success" },
-            { id = 3, name = "Yanogawa review", status = "in_progress", conclusion = json.null, app = { slug = "yanogawa" } },
+            {
+              id = 3,
+              name = "Yanogawa review",
+              status = "in_progress",
+              conclusion = json.null,
+              app = { slug = "yanogawa" },
+            },
           }),
         }),
       }
@@ -120,8 +129,16 @@ do
                 pullRequest = {
                   reviewThreads = {
                     nodes = json.array({
-                      { id = "T_BOT", isResolved = false, comments = { nodes = json.array({ { author = { login = "yanogawa" } } }) } },
-                      { id = "T_HUMAN", isResolved = false, comments = { nodes = json.array({ { author = { login = "sentomk" } } }) } },
+                      {
+                        id = "T_BOT",
+                        isResolved = false,
+                        comments = { nodes = json.array({ { author = { login = "yanogawa" } } }) },
+                      },
+                      {
+                        id = "T_HUMAN",
+                        isResolved = false,
+                        comments = { nodes = json.array({ { author = { login = "sentomk" } } }) },
+                      },
                     }),
                   },
                 },
@@ -134,7 +151,9 @@ do
         return {
           status = 200,
           headers = { ["content-type"] = "application/json" },
-          body = json.encode({ data = { resolveReviewThread = { thread = { id = p.variables.threadId, isResolved = true } } } }),
+          body = json.encode({
+            data = { resolveReviewThread = { thread = { id = p.variables.threadId, isResolved = true } } },
+          }),
         }
       end
     end
@@ -172,14 +191,26 @@ do
     base = { ref = "main", repo = { full_name = "sentomk/anybind", default_branch = "main" } },
   }
   local ok_ext, reason_ext = gates.try_auto_merge({
-    cfg = cfg, gh = gh, conn = conn, owner = "sentomk", repo = "anybind", pr_number = 20, pr = ext_pr,
+    cfg = cfg,
+    gh = gh,
+    conn = conn,
+    owner = "sentomk",
+    repo = "anybind",
+    pr_number = 20,
+    pr = ext_pr,
   })
   assert(ok_ext == false and reason_ext:find("sentomk", 1, true) ~= nil)
 
   -- Once sentomk also approves, external PR merges, resolves ONLY T_BOT (not T_HUMAN), and deletes branch
   reviews_list[#reviews_list + 1] = { state = "APPROVED", user = { login = "sentomk" } }
   local ok_m, reason_m = gates.try_auto_merge({
-    cfg = cfg, gh = gh, conn = conn, owner = "sentomk", repo = "anybind", pr_number = 20, pr = ext_pr,
+    cfg = cfg,
+    gh = gh,
+    conn = conn,
+    owner = "sentomk",
+    repo = "anybind",
+    pr_number = 20,
+    pr = ext_pr,
   })
   assert(ok_m == true and reason_m == "merged")
   assert(merged_called == true)
@@ -208,48 +239,105 @@ do
     backoff_ms = 0,
     http_request = function(req)
       if req.url:find("/actions/jobs/901/logs", 1, true) then
-        return { status = 200, headers = { ["content-type"] = "text/plain" }, body = "error: undefined reference to foo\n" }
+        return {
+          status = 200,
+          headers = { ["content-type"] = "text/plain" },
+          body = "error: undefined reference to foo\n",
+        }
       end
       if req.url:find("/actions/jobs/900/logs", 1, true) then
-        return { status = 200, headers = { ["content-type"] = "text/plain" }, body = "PR Gate: required job build-linux failed\n" }
+        return {
+          status = 200,
+          headers = { ["content-type"] = "text/plain" },
+          body = "PR Gate: required job build-linux failed\n",
+        }
       end
-      if req.url:find("/issues/21/comments", 1, true) and req.method == "GET" then
+      if req.url:find("/issues/", 1, true) and req.url:find("/comments", 1, true) and req.method == "GET" then
         return { status = 200, headers = { ["content-type"] = "application/json" }, body = "[]" }
       end
       if req.url:find("/issues/21/comments", 1, true) and req.method == "POST" then
         posted_ci_comment = assert(json.decode(req.body)).body
         return { status = 201, headers = { ["content-type"] = "application/json" }, body = json.encode({ id = 777 }) }
       end
+      if req.url:find("/graphql", 1, true) then
+        return {
+          status = 200,
+          headers = { ["content-type"] = "application/json" },
+          body = json.encode({
+            data = { repository = { pullRequest = { reviewThreads = { nodes = json.array({}) } } } },
+          }),
+        }
+      end
+      if req.url:find("/pulls/", 1, true) and req.method == "GET" then
+        return {
+          status = 200,
+          headers = { ["content-type"] = "text/plain" },
+          body = "diff --git a/a.c b/a.c\n+int x = 1;\n",
+        }
+      end
       error("unexpected URL: " .. req.url)
     end,
   })
 
+  local haiku_calls = 0
   local mock_llm = llm.new(cfg, {
     backoff_ms = 0,
     http_request = function(req)
       local b = assert(json.decode(req.body))
+      if req.url:find("/api/alpha/decisions", 1, true) then
+        if b.questions.should_distill then
+          local is_trivial = b.state:find("Trivial typo", 1, true) ~= nil
+          return {
+            status = 200,
+            headers = { ["content-type"] = "application/json" },
+            body = json.encode({
+              model = "typesafe/jev-1.14",
+              answers = {
+                should_distill = is_trivial
+                    and { choice = "skip", confidence = 0.98, probabilities = { distill = 0.01, skip = 0.99 } }
+                  or { choice = "distill", confidence = 0.90, probabilities = { distill = 0.95, skip = 0.05 } },
+              },
+              usage = { input_tokens = 120, output_tokens = 20, cost = 0.00002 },
+            }),
+          }
+        end
+        local is_good = b.state:find("warning-free", 1, true) ~= nil
+        return {
+          status = 200,
+          headers = { ["content-type"] = "application/json" },
+          body = json.encode({
+            model = "typesafe/jev-1.14",
+            answers = {
+              should_store = is_good
+                  and { choice = "store", confidence = 0.94, probabilities = { store = 0.97, discard = 0.03 } }
+                or { choice = "discard", confidence = 0.92, probabilities = { store = 0.04, discard = 0.96 } },
+              visibility = { choice = "public", confidence = 0.80 },
+              is_repo_agnostic = { noul = is_good and 0.95 or 0.05 },
+            },
+            usage = { input_tokens = 90, output_tokens = 20, cost = 0.00002 },
+          }),
+        }
+      end
+
+      haiku_calls = haiku_calls + 1
       local is_distill = b.messages[1].content:find("extract durable", 1, true) ~= nil
       local content = is_distill
-        and json.encode({
-          memories = json.array({
-            {
-              scope = "build",
-              topic = "c.zero_warnings",
-              visibility = "public",
-              rule = "Keep C11 builds warning-free under -Wall -Wextra -Wpedantic.",
-              rationale = "Catches UB and ABI mismatches early.",
-              confidence = 0.9,
-            },
-            {
-              scope = "style",
-              topic = "leaked.repo",
-              visibility = "public",
-              rule = "In anybind always run stubgen.",
-              rationale = "Repo specific.",
-              confidence = 0.95,
-            },
-          }),
-        })
+          and json.encode({
+            memories = json.array({
+              {
+                scope = "build",
+                topic = "c.zero_warnings",
+                rule = "Keep C11 builds warning-free under -Wall -Wextra -Wpedantic.",
+                rationale = "Catches UB and ABI mismatches early.",
+              },
+              {
+                scope = "style",
+                topic = "leaked.repo",
+                rule = "In anybind always run stubgen.",
+                rationale = "Repo specific.",
+              },
+            }),
+          })
         or "The linker failed on an undefined reference to `foo`. Add the missing object file to the target."
       return {
         status = 200,
@@ -271,7 +359,13 @@ do
     owner = "sentomk",
     repo = "anybind",
     pr_number = 21,
-    pr = { number = 21, title = "Link fix", user = { login = "sentomk" }, head = { sha = "abc12345" }, base = { ref = "main" } },
+    pr = {
+      number = 21,
+      title = "Link fix",
+      user = { login = "sentomk" },
+      head = { sha = "abc12345" },
+      base = { ref = "main" },
+    },
     failed_runs = {
       { id = 900, name = "PR Gate", conclusion = "failure" },
       { id = 901, name = "build-linux", conclusion = "failure", html_url = "https://example.com/job/901" },
@@ -288,7 +382,13 @@ do
     conn = conn,
     owner = "sentomk",
     repo = "anybind",
-    pr = { number = 21, title = "Link fix", body = "Fix build", user = { login = "sentomk" }, head = { sha = "abc12345" } },
+    pr = {
+      number = 21,
+      title = "Link fix",
+      body = "Fix build",
+      user = { login = "sentomk" },
+      head = { sha = "abc12345" },
+    },
   }))
   assert(mem_res.stored == 1, "expected only repo-agnostic rule to be stored, got " .. tostring(mem_res.stored))
 
@@ -303,6 +403,26 @@ do
     pr = { number = 22, title = "Ext", user = { login = "other" }, head = { sha = "fff" } },
   }))
   assert(ext_mem.stored == 0 and ext_mem.skipped == "not_owner_pr")
+
+  -- Trivial PR must short-circuit at the Jev gate without calling Haiku
+  local calls_before = haiku_calls
+  local skip_mem = assert(memory_agent.distill_from_pr({
+    cfg = cfg,
+    gh = gh,
+    llm_client = mock_llm,
+    conn = conn,
+    owner = "sentomk",
+    repo = "anybind",
+    pr = {
+      number = 23,
+      title = "Trivial typo",
+      body = "Fix comment typo",
+      user = { login = "sentomk" },
+      head = { sha = "eee" },
+    },
+  }))
+  assert(skip_mem.stored == 0 and tostring(skip_mem.skipped):find("jev_skip", 1, true) ~= nil)
+  assert(haiku_calls == calls_before, "Jev skip must not invoke Haiku")
 end
 
 print("gates, ci_feedback, and memory tests ok")

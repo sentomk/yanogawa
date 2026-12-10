@@ -181,6 +181,109 @@ function Client:chat(opts)
   }
 end
 
+-- Call OpenRouter Decisions API (System-One calibrated decisions via Jev).
+-- opts = { model?, state, questions, timeout_ms?, retries? }
+function Client:decide(opts)
+  local api_key = opts.api_key or self.cfg.openrouter_api_key
+  if not api_key or api_key == "" then
+    return nil, "OPENROUTER_API_KEY is not configured"
+  end
+
+  local model = opts.model or self.cfg.decision_model
+  if not model or model == "" then
+    return nil, "decision model is not configured"
+  end
+
+  local payload = {
+    model = model,
+    state = tostring(opts.state or ""),
+    questions = opts.questions or {},
+  }
+  local body_str, enc_err = json.encode(payload)
+  if not body_str then
+    return nil, "failed to encode Decisions request JSON: " .. tostring(enc_err)
+  end
+
+  local url = self.cfg.openrouter_decisions_url
+    or (self.cfg.openrouter_api_base:gsub("/api/v1$", "") .. "/api/alpha/decisions")
+  local headers = {
+    ["Authorization"] = "Bearer " .. api_key,
+    ["Content-Type"] = "application/json",
+    ["Accept"] = "application/json",
+    ["HTTP-Referer"] = "https://yanogawa.sentomk.me",
+    ["X-Title"] = "Yanogawa",
+  }
+
+  local max_attempts = opts.retries or 3
+  local last_resp, last_err = nil, nil
+
+  for attempt = 1, max_attempts do
+    local resp, err = self.http_request({
+      url = url,
+      method = "POST",
+      headers = headers,
+      body = body_str,
+      timeout_ms = opts.timeout_ms or 20000,
+      max_body_bytes = opts.max_body_bytes or (256 * 1024),
+    })
+    if resp then
+      last_resp = resp
+      last_err = nil
+      if not is_retryable_status(resp.status) or attempt == max_attempts then
+        break
+      end
+      local retry_after = resp.headers and tonumber(resp.headers["retry-after"])
+      if retry_after and retry_after > 0 and self.backoff_ms > 0 then
+        self.sleep_fn(math.min(retry_after * 1000, 15000))
+      elseif self.backoff_ms > 0 then
+        self.sleep_fn(self.backoff_ms * attempt)
+      end
+    else
+      last_resp = nil
+      last_err = err
+      if attempt == max_attempts then
+        break
+      end
+      if self.backoff_ms > 0 then
+        self.sleep_fn(self.backoff_ms * attempt)
+      end
+    end
+  end
+
+  if not last_resp then
+    return nil, "OpenRouter Decisions request failed: " .. tostring(last_err)
+  end
+  if last_resp.status < 200 or last_resp.status >= 300 then
+    local snippet = (last_resp.body or ""):sub(1, 500)
+    return nil, string.format("OpenRouter Decisions HTTP %d: %s", last_resp.status, snippet)
+  end
+
+  local decoded, dec_err = json.decode(last_resp.body)
+  if not decoded or type(decoded) ~= "table" then
+    return nil, "failed to decode Decisions response: " .. tostring(dec_err)
+  end
+  if decoded.error then
+    local emsg = type(decoded.error) == "table" and (decoded.error.message or json.encode(decoded.error))
+      or tostring(decoded.error)
+    return nil, "OpenRouter Decisions error: " .. tostring(emsg)
+  end
+  if type(decoded.answers) ~= "table" then
+    return nil, "OpenRouter Decisions response missing answers table"
+  end
+
+  local usage = decoded.usage or {}
+  return {
+    answers = decoded.answers,
+    model = decoded.model or model,
+    usage = {
+      input_tokens = tonumber(usage.input_tokens) or tonumber(usage.prompt_tokens) or 0,
+      output_tokens = tonumber(usage.output_tokens) or tonumber(usage.completion_tokens) or 0,
+      cost = tonumber(usage.cost) or 0,
+    },
+    raw = decoded,
+  }
+end
+
 local function encode_tool_output(val)
   if type(val) == "string" then
     return val

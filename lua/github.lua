@@ -34,9 +34,11 @@ function M.parse_iso8601(ts)
 end
 
 function M.url_encode_segment(s)
-  return (tostring(s):gsub("([^A-Za-z0-9%._~%-])", function(c)
-    return string.format("%%%02X", string.byte(c))
-  end))
+  return (
+    tostring(s):gsub("([^A-Za-z0-9%._~%-])", function(c)
+      return string.format("%%%02X", string.byte(c))
+    end)
+  )
 end
 
 function M.url_encode_ref(ref)
@@ -530,9 +532,10 @@ function Client:list_review_threads(owner, repo, pr_number, installation_id)
             nodes {
               id
               isResolved
-              comments(first: 1) {
+              comments(first: 10) {
                 nodes {
                   author { login }
+                  body
                 }
               }
             }

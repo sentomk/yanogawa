@@ -130,26 +130,78 @@ function M.load(overrides)
     github_token = pick_str("github_token", "GITHUB_TOKEN", gh.token, nil),
     github_webhook_secret = pick_str("github_webhook_secret", "GITHUB_WEBHOOK_SECRET", gh.webhook_secret, nil),
     default_installation_id = default_install,
-    openrouter_api_base = pick_str("openrouter_api_base", "OPENROUTER_API_BASE", or_cfg.api_base, "https://openrouter.ai/api/v1"),
+    openrouter_api_base = pick_str(
+      "openrouter_api_base",
+      "OPENROUTER_API_BASE",
+      or_cfg.api_base,
+      "https://openrouter.ai/api/v1"
+    ),
+    openrouter_decisions_url = pick_str(
+      "openrouter_decisions_url",
+      "OPENROUTER_DECISIONS_URL",
+      or_cfg.decisions_url,
+      nil
+    ),
     openrouter_api_key = pick_str("openrouter_api_key", "OPENROUTER_API_KEY", or_cfg.api_key, nil),
-    review_model = pick_str("review_model", "YANOGAWA_REVIEW_MODEL", or_cfg.review_model, "anthropic/claude-sonnet-5.5"),
-    review_reasoning_effort = pick_str("review_reasoning_effort", "YANOGAWA_REVIEW_REASONING_EFFORT", or_cfg.review_reasoning_effort, "high"),
+    review_model = pick_str(
+      "review_model",
+      "YANOGAWA_REVIEW_MODEL",
+      or_cfg.review_model,
+      "anthropic/claude-sonnet-5.5"
+    ),
+    review_reasoning_effort = pick_str(
+      "review_reasoning_effort",
+      "YANOGAWA_REVIEW_REASONING_EFFORT",
+      or_cfg.review_reasoning_effort,
+      "high"
+    ),
     weak_model = pick_str("weak_model", "YANOGAWA_WEAK_MODEL", or_cfg.weak_model, "anthropic/claude-haiku-5.5"),
+    decision_model = pick_str("decision_model", "YANOGAWA_DECISION_MODEL", or_cfg.decision_model, "typesafe/jev-1.14"),
     db_path = pick_str("db_path", "YANOGAWA_DB_PATH", jcfg.db_path, "./yanogawa.sqlite3"),
     worktree_root = pick_str("worktree_root", "YANOGAWA_WORKTREE_ROOT", jcfg.worktree_root, "/tmp/yanogawa-worktrees"),
 
-    auto_review_on_ci_pass = pick_bool("auto_review_on_ci_pass", "YANOGAWA_AUTO_REVIEW", auto.auto_review_on_ci_pass, true),
-    auto_ci_feedback_on_fail = pick_bool("auto_ci_feedback_on_fail", "YANOGAWA_AUTO_CI_FEEDBACK", auto.auto_ci_feedback_on_fail, true),
+    auto_review_on_ci_pass = pick_bool(
+      "auto_review_on_ci_pass",
+      "YANOGAWA_AUTO_REVIEW",
+      auto.auto_review_on_ci_pass,
+      true
+    ),
+    auto_ci_feedback_on_fail = pick_bool(
+      "auto_ci_feedback_on_fail",
+      "YANOGAWA_AUTO_CI_FEEDBACK",
+      auto.auto_ci_feedback_on_fail,
+      true
+    ),
     auto_merge_enabled = pick_bool("auto_merge_enabled", "YANOGAWA_AUTO_MERGE", auto.auto_merge_enabled, true),
-    auto_merge_require_base_ci = pick_bool("auto_merge_require_base_ci", "YANOGAWA_AUTO_MERGE_REQUIRE_BASE_CI", auto.auto_merge_require_base_ci, true),
+    auto_merge_require_base_ci = pick_bool(
+      "auto_merge_require_base_ci",
+      "YANOGAWA_AUTO_MERGE_REQUIRE_BASE_CI",
+      auto.auto_merge_require_base_ci,
+      true
+    ),
     auto_merge_method = pick_str("auto_merge_method", "YANOGAWA_AUTO_MERGE_METHOD", auto.auto_merge_method, "squash"),
     auto_delete_branch = pick_bool("auto_delete_branch", "YANOGAWA_AUTO_DELETE_BRANCH", auto.auto_delete_branch, true),
-    auto_distill_memories = pick_bool("auto_distill_memories", "YANOGAWA_AUTO_DISTILL_MEMORIES", auto.auto_distill_memories, true),
-    feedback_on_draft_pr = pick_bool("feedback_on_draft_pr", "YANOGAWA_FEEDBACK_ON_DRAFT", auto.feedback_on_draft_pr, false),
+    auto_distill_memories = pick_bool(
+      "auto_distill_memories",
+      "YANOGAWA_AUTO_DISTILL_MEMORIES",
+      auto.auto_distill_memories,
+      true
+    ),
+    feedback_on_draft_pr = pick_bool(
+      "feedback_on_draft_pr",
+      "YANOGAWA_FEEDBACK_ON_DRAFT",
+      auto.feedback_on_draft_pr,
+      false
+    ),
   }
 
   cfg.github_api_base = cfg.github_api_base:gsub("/+$", "")
   cfg.openrouter_api_base = cfg.openrouter_api_base:gsub("/+$", "")
+  if not cfg.openrouter_decisions_url or cfg.openrouter_decisions_url == "" then
+    cfg.openrouter_decisions_url = cfg.openrouter_api_base:gsub("/api/v1$", "") .. "/api/alpha/decisions"
+  else
+    cfg.openrouter_decisions_url = cfg.openrouter_decisions_url:gsub("/+$", "")
+  end
 
   return cfg
 end
