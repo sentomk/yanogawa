@@ -303,4 +303,12 @@ pub fn build(b: *std.Build) void {
     run_cmd.addPassthruArgs();
     const run_step = b.step("run", "Run yanogawa");
     run_step.dependOn(&run_cmd.step);
+
+    const fmt_cmd = b.addSystemCommand(&.{"scripts/fmt.sh"});
+    const fmt_step = b.step("fmt", "Format first-party source files");
+    fmt_step.dependOn(&fmt_cmd.step);
+
+    const fmt_check_cmd = b.addSystemCommand(&.{ "scripts/fmt.sh", "--check" });
+    const fmt_check_step = b.step("fmt-check", "Verify source formatting without modifying files");
+    fmt_check_step.dependOn(&fmt_check_cmd.step);
 }
