@@ -121,12 +121,36 @@ void yg_posix_apply_rlimits(uint32_t timeout_ms) {
   struct rlimit rl_cpu = {cpu_secs, cpu_secs};
   (void)setrlimit(RLIMIT_CPU, &rl_cpu);
 
-  /* Disallow creating or growing regular files inside the sandbox. */
+  /* Disallow creating or growing regular files and core dumps inside sandbox. */
   struct rlimit rl_fsize = {0, 0};
   (void)setrlimit(RLIMIT_FSIZE, &rl_fsize);
 
+  struct rlimit rl_core = {0, 0};
+  (void)setrlimit(RLIMIT_CORE, &rl_core);
+
   struct rlimit rl_nofile = {64, 64};
   (void)setrlimit(RLIMIT_NOFILE, &rl_nofile);
+
+#if defined(__linux__)
+  /* Cap virtual address space (1 GiB) and per-UID tasks to blunt memory and
+   * fork bombs while leaving headroom for git/rg threads on the host UID. */
+  struct rlimit cur;
+  rlim_t as_cap = (rlim_t)(1024ULL * 1024ULL * 1024ULL);
+  if (getrlimit(RLIMIT_AS, &cur) == 0 && cur.rlim_max != RLIM_INFINITY &&
+      cur.rlim_max < as_cap) {
+    as_cap = cur.rlim_max;
+  }
+  struct rlimit rl_as = {as_cap, as_cap};
+  (void)setrlimit(RLIMIT_AS, &rl_as);
+
+  rlim_t nproc_cap = 128;
+  if (getrlimit(RLIMIT_NPROC, &cur) == 0 && cur.rlim_max != RLIM_INFINITY &&
+      cur.rlim_max < nproc_cap) {
+    nproc_cap = cur.rlim_max;
+  }
+  struct rlimit rl_nproc = {nproc_cap, nproc_cap};
+  (void)setrlimit(RLIMIT_NPROC, &rl_nproc);
+#endif
 }
 
 void yg_posix_scrub_env(const char *path_val, const char *home_val) {

@@ -8,8 +8,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <sched.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,16 +55,104 @@ static unsigned long preserve_vfs_flags(const char *path) {
   return flags;
 }
 
-static bool bind_mount_ro(const char *src, const char *dst) {
+static bool bind_mount_ro(const char *src, const char *dst, bool noexec) {
   if (mount(src, dst, NULL, MS_BIND | MS_REC, NULL) != 0) {
     return false;
   }
   unsigned long flags =
       MS_BIND | MS_REMOUNT | MS_RDONLY | MS_REC | preserve_vfs_flags(dst);
+  if (noexec) {
+    flags |= MS_NOSUID | MS_NODEV | MS_NOEXEC;
+  }
   if (mount(NULL, dst, NULL, flags, NULL) != 0) {
     return false;
   }
   return true;
+}
+
+/* Install a minimal seccomp-bpf filter denying high-risk kernel interfaces
+ * that read-only code inspection tools (git, rg) never need. */
+static bool install_seccomp_filter(char *err, size_t err_cap) {
+#if defined(__x86_64__)
+  const uint32_t expected_arch = AUDIT_ARCH_X86_64;
+#elif defined(__aarch64__)
+  const uint32_t expected_arch = AUDIT_ARCH_AARCH64;
+#else
+  (void)err;
+  (void)err_cap;
+  return true;
+#endif
+
+#if defined(__x86_64__) || defined(__aarch64__)
+  static const uint32_t denied_syscalls[] = {
+      SYS_bpf,
+      SYS_ptrace,
+      SYS_process_vm_readv,
+      SYS_process_vm_writev,
+      SYS_keyctl,
+      SYS_add_key,
+      SYS_request_key,
+      SYS_userfaultfd,
+      SYS_perf_event_open,
+      SYS_kexec_load,
+      SYS_unshare,
+      SYS_setns,
+      SYS_mount,
+      SYS_umount2,
+      SYS_pivot_root,
+      SYS_open_by_handle_at,
+      SYS_init_module,
+      SYS_finit_module,
+      SYS_delete_module,
+#ifdef SYS_io_uring_setup
+      SYS_io_uring_setup,
+#endif
+#ifdef SYS_io_uring_enter
+      SYS_io_uring_enter,
+#endif
+#ifdef SYS_io_uring_register
+      SYS_io_uring_register,
+#endif
+  };
+
+  enum {
+    DENY_COUNT = sizeof(denied_syscalls) / sizeof(denied_syscalls[0]),
+    MAX_INSNS = 6 + DENY_COUNT * 2,
+  };
+  struct sock_filter filter[MAX_INSNS];
+  size_t n = 0;
+
+  /* 1. Verify syscall architecture to prevent compat ABI bypass. */
+  filter[n++] = (struct sock_filter)BPF_STMT(
+      BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch));
+  filter[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,
+                                             expected_arch, 1, 0);
+  filter[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K,
+                                             SECCOMP_RET_KILL_PROCESS);
+
+  /* 2. Load syscall number and reject blocked syscalls with EPERM. */
+  filter[n++] = (struct sock_filter)BPF_STMT(
+      BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr));
+  for (size_t i = 0; i < DENY_COUNT; i++) {
+    filter[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,
+                                               denied_syscalls[i], 0, 1);
+    filter[n++] = (struct sock_filter)BPF_STMT(
+        BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA));
+  }
+
+  /* 3. Allow remaining syscalls inside the already-isolated namespaces. */
+  filter[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+
+  struct sock_fprog prog;
+  prog.len = (unsigned short)n;
+  prog.filter = filter;
+
+  if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) != 0) {
+    snprintf(err, err_cap, "prctl(PR_SET_SECCOMP) failed: %s", strerror(errno));
+    return false;
+  }
+  return true;
+#endif
 }
 
 static bool setup_linux_root(const char *newroot, const char *worktree_real,
@@ -91,7 +183,7 @@ static bool setup_linux_root(const char *newroot, const char *worktree_real,
     return false;
   }
 
-  if (mount("tmpfs", newroot, "tmpfs", MS_NOSUID | MS_NODEV,
+  if (mount("tmpfs", newroot, "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC,
             "size=16m,mode=0755") != 0) {
     snprintf(err, err_cap, "mount tmpfs newroot failed: %s", strerror(errno));
     return false;
@@ -130,11 +222,11 @@ static bool setup_linux_root(const char *newroot, const char *worktree_real,
   if (symlink("usr/lib64", p_link) != 0)
     return false;
 
-  if (!bind_mount_ro("/usr", p_usr)) {
+  if (!bind_mount_ro("/usr", p_usr, false)) {
     snprintf(err, err_cap, "ro bind /usr failed: %s", strerror(errno));
     return false;
   }
-  if (!bind_mount_ro(worktree_real, p_work)) {
+  if (!bind_mount_ro(worktree_real, p_work, true)) {
     snprintf(err, err_cap, "ro bind worktree failed: %s", strerror(errno));
     return false;
   }
@@ -251,8 +343,16 @@ bool yg_sandbox_run(const YgSandboxOpts *opts, YgSandboxResult *res) {
 
       yg_posix_dup_stdio(out_pipe[1], err_pipe[1]);
 
-      (void)prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+      if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        yg_posix_child_fail(setup_pipe[1], "prctl(PR_SET_NO_NEW_PRIVS) failed");
+      }
       yg_posix_apply_rlimits(timeout_ms);
+      char sec_err[256];
+      sec_err[0] = '\0';
+      if (!install_seccomp_filter(sec_err, sizeof(sec_err))) {
+        yg_posix_child_fail(setup_pipe[1],
+                            sec_err[0] ? sec_err : "seccomp setup failed");
+      }
       yg_posix_scrub_env("/usr/bin:/bin", "/tmp");
 
       execvp(opts->argv[0], (char *const *)opts->argv);
