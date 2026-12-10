@@ -1,6 +1,10 @@
 #ifndef YANOGAWA_SERVER_H
 #define YANOGAWA_SERVER_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdbool.h>
 
 typedef struct {
@@ -16,5 +20,9 @@ typedef struct {
 /* Run the HTTP webhook + console server and worker pool until SIGINT/SIGTERM.
  * Returns 0 on clean shutdown, non-zero on startup error. */
 int yg_server_run(const YgServerOpts *opts);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

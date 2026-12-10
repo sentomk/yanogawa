@@ -42,7 +42,9 @@ local function parse_pr_spec(spec)
 end
 
 local function open_db(cfg)
-  local conn, err = db.open(cfg.db_path)
+  -- Use a short busy_timeout on the single-threaded HTTP loop so SQLite write
+  -- locks from worker threads never stall incoming GitHub webhook delivery.
+  local conn, err = db.open(cfg.db_path, { busy_timeout_ms = 500 })
   if not conn then
     return nil, err
   end

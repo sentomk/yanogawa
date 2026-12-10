@@ -1,6 +1,10 @@
 #ifndef YANOGAWA_LUA_ENV_H
 #define YANOGAWA_LUA_ENV_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include "lua.h"
 
 /*
@@ -18,5 +22,9 @@ void yg_lua_set_args(lua_State *L, int argc, char **argv);
  */
 int yg_lua_eval_string(lua_State *L, const char *code, const char *chunk_name);
 int yg_lua_eval_file(lua_State *L, const char *path);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

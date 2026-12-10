@@ -278,7 +278,6 @@ pub fn build(b: *std.Build) void {
             "mod_json.c",
             "mod_sandbox.c",
             "mod_sys.c",
-            "server.c",
         },
         .flags = c_flags,
     });
@@ -301,6 +300,7 @@ pub fn build(b: *std.Build) void {
     };
     const cpp_files: []const []const u8 = &.{
         "mod_http.cc",
+        "server.cc",
     };
     if (cpp_files.len > 0) {
         mod.addCSourceFiles(.{
