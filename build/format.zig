@@ -15,7 +15,7 @@ fn addTasks(b: *std.Build, parent: *std.Build.Step, check: bool) void {
     });
     parent.dependOn(&zig_fmt.step);
 
-    const c_files = collectSourceFiles(b, "src", &.{ ".c", ".h", ".cc", ".cpp", ".hpp" });
+    const c_files = collectSourceFiles(b, &.{ "src", "tests" }, &.{ ".c", ".h", ".cc", ".cpp", ".hpp" });
     if (c_files.len > 0) {
         const clang_cmd = b.addSystemCommand(&.{ "clang-format", "--style=file" });
         if (check) {
@@ -52,27 +52,31 @@ fn addTasks(b: *std.Build, parent: *std.Build.Step, check: bool) void {
 
 fn collectSourceFiles(
     b: *std.Build,
-    dir_name: []const u8,
+    dir_names: []const []const u8,
     exts: []const []const u8,
 ) []const []const u8 {
     const io = b.graph.io;
-    var dir = b.root.openDir(io, dir_name, .{ .iterate = true }) catch |err| {
-        std.debug.panic("failed to open {s}: {s}", .{ dir_name, @errorName(err) });
-    };
-    defer dir.close(io);
-
-    var walker = dir.walk(b.allocator) catch @panic("OOM");
-    defer walker.deinit();
-
     var list: std.ArrayList([]const u8) = .empty;
-    while (walker.next(io) catch |err| {
-        std.debug.panic("failed to walk {s}: {s}", .{ dir_name, @errorName(err) });
-    }) |entry| {
-        if (entry.kind != .file) continue;
-        for (exts) |ext| {
-            if (std.mem.endsWith(u8, entry.path, ext)) {
-                list.append(b.allocator, b.pathJoin(&.{ dir_name, entry.path })) catch @panic("OOM");
-                break;
+
+    for (dir_names) |dir_name| {
+        var dir = b.root.openDir(io, dir_name, .{ .iterate = true }) catch |err| {
+            if (err == error.FileNotFound) continue;
+            std.debug.panic("failed to open {s}: {s}", .{ dir_name, @errorName(err) });
+        };
+        defer dir.close(io);
+
+        var walker = dir.walk(b.allocator) catch @panic("OOM");
+        defer walker.deinit();
+
+        while (walker.next(io) catch |err| {
+            std.debug.panic("failed to walk {s}: {s}", .{ dir_name, @errorName(err) });
+        }) |entry| {
+            if (entry.kind != .file) continue;
+            for (exts) |ext| {
+                if (std.mem.endsWith(u8, entry.path, ext)) {
+                    list.append(b.allocator, b.pathJoin(&.{ dir_name, entry.path })) catch @panic("OOM");
+                    break;
+                }
             }
         }
     }

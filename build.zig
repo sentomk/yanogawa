@@ -1,9 +1,14 @@
 const std = @import("std");
 const format = @import("build/format.zig");
+const tests = @import("build/test.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const sanitize = b.option(bool, "sanitize", "Enable UBSan for C/C++ builds") orelse false;
+
+    const os_tag = target.result.os.tag;
+    const harden_linux = os_tag == .linux and optimize != .debug;
 
     const mod = b.createModule(.{
         .root_source_file = null,
@@ -11,12 +16,19 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
         .link_libcpp = true,
+        .stack_protector = if (harden_linux) true else null,
+        .sanitize_c = if (sanitize) .full else null,
     });
 
     const exe = b.addExecutable(.{
         .name = "yanogawa",
         .root_module = mod,
     });
+    if (harden_linux) {
+        exe.link_z_relro = true;
+        exe.link_z_lazy = false;
+        exe.pie = true;
+    }
 
     mod.addIncludePath(b.path("src"));
     mod.addIncludePath(b.path("third_party/lua"));
@@ -25,8 +37,6 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("third_party/mongoose"));
     mod.addIncludePath(b.path("third_party/mbedtls/include"));
     mod.addIncludePath(b.path("third_party/mbedtls/library"));
-
-    const os_tag = target.result.os.tag;
 
     mod.addCMacro("MG_TLS", "MG_TLS_MBED");
     if (os_tag != .windows) {
@@ -245,7 +255,13 @@ pub fn build(b: *std.Build) void {
         .flags = mongoose_flags,
     });
 
-    const c_flags: []const []const u8 = &.{
+    const c_flags: []const []const u8 = if (harden_linux) &.{
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-fstack-protector-strong",
+    } else &.{
         "-std=c11",
         "-Wall",
         "-Wextra",
@@ -268,7 +284,15 @@ pub fn build(b: *std.Build) void {
         .flags = c_flags,
     });
 
-    const cpp_flags: []const []const u8 = &.{
+    const cpp_flags: []const []const u8 = if (harden_linux) &.{
+        "-std=c++23",
+        "-fno-exceptions",
+        "-fno-rtti",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-fstack-protector-strong",
+    } else &.{
         "-std=c++23",
         "-fno-exceptions",
         "-fno-rtti",
@@ -324,4 +348,12 @@ pub fn build(b: *std.Build) void {
     run_step.dependOn(&run_cmd.step);
 
     format.register(b);
+    tests.register(b, .{
+        .exe = exe,
+        .target = target,
+        .optimize = optimize,
+        .cpp_flags = cpp_flags,
+        .sanitize = sanitize,
+        .stack_protector = harden_linux,
+    });
 }

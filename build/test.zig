@@ -1,0 +1,73 @@
+const std = @import("std");
+
+pub const Options = struct {
+    exe: *std.Build.Step.Compile,
+    target: std.Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
+    cpp_flags: []const []const u8,
+    sanitize: bool,
+    stack_protector: bool,
+};
+
+const offline_lua_tests: []const []const u8 = &.{
+    "lua/smoke.lua",
+    "lua/test_json.lua",
+    "lua/test_db.lua",
+    "lua/test_crypto.lua",
+    "lua/test_sandbox.lua",
+    "lua/test_clients.lua",
+    "lua/test_gates.lua",
+    "lua/test_webhook.lua",
+    "lua/test_agent_review.lua",
+    "lua/test_review_infra.lua",
+};
+
+const live_lua_tests: []const []const u8 = &.{
+    "lua/test_http.lua",
+};
+
+pub fn register(b: *std.Build, opts: Options) void {
+    const test_step = b.step("test", "Run C++ unit tests and all offline Lua test suites");
+
+    const raii_mod = b.createModule(.{
+        .root_source_file = null,
+        .target = opts.target,
+        .optimize = opts.optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+        .stack_protector = opts.stack_protector,
+        .sanitize_c = if (opts.sanitize) .full else null,
+    });
+    raii_mod.addIncludePath(b.path("src"));
+    raii_mod.addIncludePath(b.path("third_party/mbedtls/include"));
+    raii_mod.addCSourceFiles(.{
+        .root = b.path("third_party/mbedtls/library"),
+        .files = &.{"platform_util.c"},
+        .flags = &.{ "-std=c99", "-Wno-deprecated-declarations" },
+    });
+    raii_mod.addCSourceFiles(.{
+        .root = b.path("tests"),
+        .files = &.{"raii_test.cpp"},
+        .flags = opts.cpp_flags,
+    });
+
+    const raii_exe = b.addExecutable(.{
+        .name = "raii_test",
+        .root_module = raii_mod,
+    });
+    const run_raii = b.addRunArtifact(raii_exe);
+    test_step.dependOn(&run_raii.step);
+
+    for (offline_lua_tests) |script| {
+        const run_lua = b.addRunArtifact(opts.exe);
+        run_lua.addArgs(&.{ "--file", script });
+        test_step.dependOn(&run_lua.step);
+    }
+
+    const live_step = b.step("test-live", "Run live-network Lua tests (requires internet access)");
+    for (live_lua_tests) |script| {
+        const run_lua = b.addRunArtifact(opts.exe);
+        run_lua.addArgs(&.{ "--file", script });
+        live_step.dependOn(&run_lua.step);
+    }
+}

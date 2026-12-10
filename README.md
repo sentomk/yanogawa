@@ -21,10 +21,12 @@ zig build -Doptimize=ReleaseSafe
 zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
 ```
 
-Format check:
+Format & test:
 
 ```sh
 zig build fmt-check
+zig build test
+zig build test -Dsanitize=true
 ```
 
 ## Deploy
