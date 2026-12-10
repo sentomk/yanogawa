@@ -25,10 +25,16 @@ jobs:
           version: 0.17.1
 
       - name: Install StyLua
-        uses: taiki-e/install-action@stylua
+        run: |
+          curl -fsSL https://github.com/JohnnyMorganz/StyLua/releases/download/v2.6.0/stylua-linux-x86_64.zip -o /tmp/stylua.zip
+          sudo unzip -o /tmp/stylua.zip -d /usr/local/bin
+          sudo chmod +x /usr/local/bin/stylua
+          stylua --version
 
       - name: Setup Biome
         uses: biomejs/setup-biome@v2
+        with:
+          version: 2.6.10
 
       - name: Check formatting
         run: ./scripts/fmt.sh --check --strict
