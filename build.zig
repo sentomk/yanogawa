@@ -10,6 +10,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        .link_libcpp = true,
     });
 
     const exe = b.addExecutable(.{
@@ -266,6 +267,23 @@ pub fn build(b: *std.Build) void {
         },
         .flags = c_flags,
     });
+
+    const cpp_flags: []const []const u8 = &.{
+        "-std=c++23",
+        "-fno-exceptions",
+        "-fno-rtti",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+    };
+    const cpp_files: []const []const u8 = &.{};
+    if (cpp_files.len > 0) {
+        mod.addCSourceFiles(.{
+            .root = b.path("src"),
+            .files = cpp_files,
+            .flags = cpp_flags,
+        });
+    }
 
     if (os_tag == .linux) {
         mod.addCSourceFiles(.{

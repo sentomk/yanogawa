@@ -1,0 +1,9 @@
+If:
+  PathMatch: .*\.c$
+CompileFlags:
+  Add: [-std=c11]
+---
+If:
+  PathMatch: .*\.(cc|cpp|hpp)$
+CompileFlags:
+  Add: [-std=c++23, -fno-exceptions, -fno-rtti]
