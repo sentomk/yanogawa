@@ -1,6 +1,10 @@
 #ifndef YANOGAWA_MOD_HTTP_H
 #define YANOGAWA_MOD_HTTP_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include "lua.h"
 
 /*
@@ -17,6 +21,7 @@
  *     follow_redirects     (boolean, default true, up to 5 hops)
  *     ca_file              (string, optional custom CA bundle path)
  *     insecure_skip_verify (boolean, default false)
+ *     allow_private        (boolean, default false; allow loopback/private IPs)
  *   resp:
  *     status    (integer)
  *     headers   (table<lowercase_key, string>)
@@ -25,5 +30,9 @@
  *     final_url (string)
  */
 int yg_luaopen_http(lua_State *L);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

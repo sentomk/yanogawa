@@ -15,6 +15,7 @@ const offline_lua_tests: []const []const u8 = &.{
     "lua/test_db.lua",
     "lua/test_crypto.lua",
     "lua/test_sandbox.lua",
+    "lua/test_http_security.lua",
     "lua/test_clients.lua",
     "lua/test_gates.lua",
     "lua/test_webhook.lua",
@@ -57,6 +58,28 @@ pub fn register(b: *std.Build, opts: Options) void {
     });
     const run_raii = b.addRunArtifact(raii_exe);
     test_step.dependOn(&run_raii.step);
+
+    const http_policy_mod = b.createModule(.{
+        .root_source_file = null,
+        .target = opts.target,
+        .optimize = opts.optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+        .stack_protector = opts.stack_protector,
+        .sanitize_c = if (opts.sanitize) .full else null,
+    });
+    http_policy_mod.addIncludePath(b.path("src"));
+    http_policy_mod.addCSourceFiles(.{
+        .root = b.path("tests"),
+        .files = &.{"http_policy_test.cpp"},
+        .flags = opts.cpp_flags,
+    });
+    const http_policy_exe = b.addExecutable(.{
+        .name = "http_policy_test",
+        .root_module = http_policy_mod,
+    });
+    const run_http_policy = b.addRunArtifact(http_policy_exe);
+    test_step.dependOn(&run_http_policy.step);
 
     for (offline_lua_tests) |script| {
         const run_lua = b.addRunArtifact(opts.exe);

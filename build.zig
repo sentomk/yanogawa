@@ -275,7 +275,6 @@ pub fn build(b: *std.Build) void {
             "mod_crypto.c",
             "mod_db.c",
             "mod_git.c",
-            "mod_http.c",
             "mod_json.c",
             "mod_sandbox.c",
             "mod_sys.c",
@@ -300,7 +299,9 @@ pub fn build(b: *std.Build) void {
         "-Wextra",
         "-Wpedantic",
     };
-    const cpp_files: []const []const u8 = &.{};
+    const cpp_files: []const []const u8 = &.{
+        "mod_http.cc",
+    };
     if (cpp_files.len > 0) {
         mod.addCSourceFiles(.{
             .root = b.path("src"),
