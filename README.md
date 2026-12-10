@@ -24,7 +24,7 @@ zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
 Format check:
 
 ```sh
-./scripts/fmt.sh --check
+zig build fmt-check
 ```
 
 ## Deploy
