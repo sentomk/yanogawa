@@ -127,30 +127,17 @@ function M.build_review_user_prompt(ctx)
   return table.concat(parts, "\n")
 end
 
-local VERDICT_LABELS = {
-  approve = "Approved",
-  comment = "Needs Attention",
-  request_changes = "Changes Requested",
-}
-
 -- Render the persistent top-level PR comment body (used when findings exist,
 -- or to update an older persistent comment once issues are resolved).
-function M.render_review_comment(review, ctx)
-  local head_sha = (ctx and ctx.head_sha) or ""
-  local short_sha = head_sha ~= "" and head_sha:sub(1, 8) or "local"
-  local label = VERDICT_LABELS[review.verdict] or "Reviewed"
-
+function M.render_review_comment(review, _ctx)
   local lines = {
     M.REVIEW_MARKER,
-    string.format("### Yanogawa Review: %s (`%s`)", label, short_sha),
-    "",
     review.summary,
   }
 
   local comments = review.comments or {}
   if #comments > 0 then
     lines[#lines + 1] = ""
-    lines[#lines + 1] = "#### Findings"
     for i = 1, #comments do
       local c = comments[i]
       local sev = (c.severity or "medium"):upper()

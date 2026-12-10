@@ -270,7 +270,8 @@ do
   assert(res.turns == 4)
   assert(res.usage.total_tokens == 1170)
   assert(res.rendered_comment:find(prompts.REVIEW_MARKER, 1, true) ~= nil)
-  assert(res.rendered_comment:find("Yanogawa Review: Approved (`deadbeef`)", 1, true) ~= nil)
+  assert(res.rendered_comment:find("Yanogawa Review:", 1, true) == nil, "review heading should be omitted")
+  assert(res.rendered_comment:find("The sandbox assertions look clean.", 1, true) ~= nil)
   assert(res.github_review_body == "Approved by Yanogawa.\n\nClean landing, nothing left dangling.")
   assert(res.github_review_body:find("The sandbox assertions look clean", 1, true) == nil, "review body must not duplicate summary")
 

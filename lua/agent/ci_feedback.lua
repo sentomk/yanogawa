@@ -166,8 +166,6 @@ function M.run(opts)
 
   local rendered = table.concat({
     M.CI_FEEDBACK_MARKER,
-    string.format("### Yanogawa CI Feedback (`%s`)", head_sha:sub(1, 8)),
-    "",
     chat_res.content,
   }, "\n")
 
