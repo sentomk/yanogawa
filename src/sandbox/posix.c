@@ -21,6 +21,11 @@
 #include <time.h>
 #include <unistd.h>
 
+#if !defined(__linux__)
+#include <pthread.h>
+static pthread_mutex_t g_pipe_fork_mu = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
 extern char **environ;
 
 void yg_sandbox_result_free(YgSandboxResult *res) {
@@ -30,6 +35,85 @@ void yg_sandbox_result_free(YgSandboxResult *res) {
   free(res->stdout_data);
   free(res->stderr_data);
   memset(res, 0, sizeof(*res));
+}
+
+bool yg_posix_pipe_cloexec(int fds[2]) {
+  fds[0] = -1;
+  fds[1] = -1;
+#if defined(__linux__)
+  return pipe2(fds, O_CLOEXEC) == 0;
+#else
+  pthread_mutex_lock(&g_pipe_fork_mu);
+  if (pipe(fds) != 0) {
+    pthread_mutex_unlock(&g_pipe_fork_mu);
+    return false;
+  }
+  if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) != 0 ||
+      fcntl(fds[1], F_SETFD, FD_CLOEXEC) != 0) {
+    int saved = errno;
+    close(fds[0]);
+    close(fds[1]);
+    fds[0] = -1;
+    fds[1] = -1;
+    pthread_mutex_unlock(&g_pipe_fork_mu);
+    errno = saved;
+    return false;
+  }
+  pthread_mutex_unlock(&g_pipe_fork_mu);
+  return true;
+#endif
+}
+
+void yg_posix_close_pipe(int fds[2]) {
+  if (fds[0] >= 0) {
+    close(fds[0]);
+    fds[0] = -1;
+  }
+  if (fds[1] >= 0) {
+    close(fds[1]);
+    fds[1] = -1;
+  }
+}
+
+pid_t yg_posix_fork(void) {
+#if defined(__linux__)
+  return fork();
+#else
+  pthread_mutex_lock(&g_pipe_fork_mu);
+  pid_t pid = fork();
+  if (pid != 0) {
+    pthread_mutex_unlock(&g_pipe_fork_mu);
+  }
+  return pid;
+#endif
+}
+
+void yg_posix_dup_stdio(int out_fd, int err_fd) {
+  int devnull = open("/dev/null", O_RDONLY | O_CLOEXEC);
+  if (devnull >= 0) {
+    if (devnull != STDIN_FILENO) {
+      (void)dup2(devnull, STDIN_FILENO);
+      close(devnull);
+    } else {
+      (void)fcntl(STDIN_FILENO, F_SETFD, 0);
+    }
+  }
+  if (out_fd != STDOUT_FILENO) {
+    (void)dup2(out_fd, STDOUT_FILENO);
+  } else {
+    (void)fcntl(STDOUT_FILENO, F_SETFD, 0);
+  }
+  if (err_fd != STDERR_FILENO) {
+    (void)dup2(err_fd, STDERR_FILENO);
+  } else {
+    (void)fcntl(STDERR_FILENO, F_SETFD, 0);
+  }
+  if (out_fd > STDERR_FILENO) {
+    close(out_fd);
+  }
+  if (err_fd > STDERR_FILENO && err_fd != out_fd) {
+    close(err_fd);
+  }
 }
 
 void yg_posix_apply_rlimits(uint32_t timeout_ms) {

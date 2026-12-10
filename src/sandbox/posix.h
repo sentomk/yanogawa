@@ -8,6 +8,18 @@
 
 #include "sandbox/sandbox.h"
 
+/* Create a pipe with FD_CLOEXEC set on both ends (atomic pipe2 on Linux). */
+bool yg_posix_pipe_cloexec(int fds[2]);
+
+/* Close both pipe ends if open and reset descriptors to -1. */
+void yg_posix_close_pipe(int fds[2]);
+
+/* Fork helper serialized with pipe creation on platforms lacking pipe2(). */
+pid_t yg_posix_fork(void);
+
+/* Redirect stdin to /dev/null and stdout/stderr to the given pipe write ends. */
+void yg_posix_dup_stdio(int out_fd, int err_fd);
+
 /* Apply common resource limits (CPU seconds, no file writes, open fd cap). */
 void yg_posix_apply_rlimits(uint32_t timeout_ms);
 

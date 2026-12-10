@@ -44,42 +44,43 @@ static bool build_seatbelt_profile(const char *worktree_real, char *out,
   if (!escape_sbpl_path(worktree_real, escaped, sizeof(escaped))) {
     return false;
   }
-  int n = snprintf(out, out_cap,
-                   "(version 1)\n"
-                   "(deny default)\n"
-                   "(allow process-exec)\n"
-                   "(allow process-fork)\n"
-                   "(allow signal (target self))\n"
-                   "(allow process-info* (target self))\n"
-                   "(allow sysctl-read)\n"
-                   "(allow file-read-metadata)\n"
-                   "(allow file-map-executable\n"
-                   "  (subpath \"/usr/lib\")\n"
-                   "  (subpath \"/usr/bin\")\n"
-                   "  (subpath \"/bin\")\n"
-                   "  (subpath \"/System\")\n"
-                   "  (subpath \"/Library/Apple\")\n"
-                   "  (subpath \"/Library/Developer/CommandLineTools\")\n"
-                   "  (subpath \"/Applications/Xcode.app/Contents/Developer\")\n"
-                   "  (subpath \"/opt/homebrew\")\n"
-                   "  (subpath \"/usr/local\"))\n"
-                   "(allow file-read*\n"
-                   "  (literal \"/\")\n"
-                   "  (subpath \"/usr/lib\")\n"
-                   "  (subpath \"/usr/bin\")\n"
-                   "  (subpath \"/bin\")\n"
-                   "  (subpath \"/System\")\n"
-                   "  (subpath \"/Library/Apple\")\n"
-                   "  (subpath \"/Library/Developer/CommandLineTools\")\n"
-                   "  (subpath \"/Applications/Xcode.app/Contents/Developer\")\n"
-                   "  (subpath \"/opt/homebrew\")\n"
-                   "  (subpath \"/usr/local\")\n"
-                   "  (subpath \"%s\")\n"
-                   "  (literal \"/dev/null\")\n"
-                   "  (literal \"/dev/urandom\")\n"
-                   "  (literal \"/dev/random\"))\n"
-                   "(allow file-write* (literal \"/dev/null\"))\n",
-                   escaped);
+  int n =
+      snprintf(out, out_cap,
+               "(version 1)\n"
+               "(deny default)\n"
+               "(allow process-exec)\n"
+               "(allow process-fork)\n"
+               "(allow signal (target self))\n"
+               "(allow process-info* (target self))\n"
+               "(allow sysctl-read)\n"
+               "(allow file-read-metadata)\n"
+               "(allow file-map-executable\n"
+               "  (subpath \"/usr/lib\")\n"
+               "  (subpath \"/usr/bin\")\n"
+               "  (subpath \"/bin\")\n"
+               "  (subpath \"/System\")\n"
+               "  (subpath \"/Library/Apple\")\n"
+               "  (subpath \"/Library/Developer/CommandLineTools\")\n"
+               "  (subpath \"/Applications/Xcode.app/Contents/Developer\")\n"
+               "  (subpath \"/opt/homebrew\")\n"
+               "  (subpath \"/usr/local\"))\n"
+               "(allow file-read*\n"
+               "  (literal \"/\")\n"
+               "  (subpath \"/usr/lib\")\n"
+               "  (subpath \"/usr/bin\")\n"
+               "  (subpath \"/bin\")\n"
+               "  (subpath \"/System\")\n"
+               "  (subpath \"/Library/Apple\")\n"
+               "  (subpath \"/Library/Developer/CommandLineTools\")\n"
+               "  (subpath \"/Applications/Xcode.app/Contents/Developer\")\n"
+               "  (subpath \"/opt/homebrew\")\n"
+               "  (subpath \"/usr/local\")\n"
+               "  (subpath \"%s\")\n"
+               "  (literal \"/dev/null\")\n"
+               "  (literal \"/dev/urandom\")\n"
+               "  (literal \"/dev/random\"))\n"
+               "(allow file-write* (literal \"/dev/null\"))\n",
+               escaped);
   return n > 0 && (size_t)n < out_cap;
 }
 
@@ -109,38 +110,26 @@ bool yg_sandbox_run(const YgSandboxOpts *opts, YgSandboxResult *res) {
   int err_pipe[2] = {-1, -1};
   int setup_pipe[2] = {-1, -1};
 
-  if (pipe(out_pipe) != 0 || pipe(err_pipe) != 0 || pipe(setup_pipe) != 0) {
+  if (!yg_posix_pipe_cloexec(out_pipe) || !yg_posix_pipe_cloexec(err_pipe) ||
+      !yg_posix_pipe_cloexec(setup_pipe)) {
     snprintf(res->err, sizeof(res->err), "pipe failed: %s", strerror(errno));
-    if (out_pipe[0] >= 0) {
-      close(out_pipe[0]);
-      close(out_pipe[1]);
-    }
-    if (err_pipe[0] >= 0) {
-      close(err_pipe[0]);
-      close(err_pipe[1]);
-    }
-    if (setup_pipe[0] >= 0) {
-      close(setup_pipe[0]);
-      close(setup_pipe[1]);
-    }
+    yg_posix_close_pipe(out_pipe);
+    yg_posix_close_pipe(err_pipe);
+    yg_posix_close_pipe(setup_pipe);
     return false;
   }
-  (void)fcntl(setup_pipe[1], F_SETFD, FD_CLOEXEC);
 
   uint32_t timeout_ms =
       opts->timeout_ms ? opts->timeout_ms : YG_SANDBOX_DEFAULT_TIMEOUT_MS;
   size_t max_output = opts->max_output_bytes ? opts->max_output_bytes
                                              : YG_SANDBOX_DEFAULT_MAX_OUTPUT;
 
-  pid_t pid = fork();
+  pid_t pid = yg_posix_fork();
   if (pid < 0) {
     snprintf(res->err, sizeof(res->err), "fork failed: %s", strerror(errno));
-    close(out_pipe[0]);
-    close(out_pipe[1]);
-    close(err_pipe[0]);
-    close(err_pipe[1]);
-    close(setup_pipe[0]);
-    close(setup_pipe[1]);
+    yg_posix_close_pipe(out_pipe);
+    yg_posix_close_pipe(err_pipe);
+    yg_posix_close_pipe(setup_pipe);
     return false;
   }
 
@@ -151,18 +140,7 @@ bool yg_sandbox_run(const YgSandboxOpts *opts, YgSandboxResult *res) {
     close(err_pipe[0]);
     close(setup_pipe[0]);
 
-    int devnull = open("/dev/null", O_RDONLY);
-    if (devnull >= 0) {
-      (void)dup2(devnull, STDIN_FILENO);
-      if (devnull > STDERR_FILENO)
-        close(devnull);
-    }
-    (void)dup2(out_pipe[1], STDOUT_FILENO);
-    (void)dup2(err_pipe[1], STDERR_FILENO);
-    if (out_pipe[1] > STDERR_FILENO)
-      close(out_pipe[1]);
-    if (err_pipe[1] > STDERR_FILENO)
-      close(err_pipe[1]);
+    yg_posix_dup_stdio(out_pipe[1], err_pipe[1]);
 
     if (chdir(worktree_real) != 0) {
       yg_posix_child_fail(setup_pipe[1], "chdir(worktree) failed");

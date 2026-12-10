@@ -156,33 +156,21 @@ static bool run_git_exec(const char *cwd, const char *const *argv,
   int err_pipe[2] = {-1, -1};
   int setup_pipe[2] = {-1, -1};
 
-  if (pipe(out_pipe) != 0 || pipe(err_pipe) != 0 || pipe(setup_pipe) != 0) {
+  if (!yg_posix_pipe_cloexec(out_pipe) || !yg_posix_pipe_cloexec(err_pipe) ||
+      !yg_posix_pipe_cloexec(setup_pipe)) {
     snprintf(res->err, sizeof(res->err), "pipe failed: %s", strerror(errno));
-    if (out_pipe[0] >= 0) {
-      close(out_pipe[0]);
-      close(out_pipe[1]);
-    }
-    if (err_pipe[0] >= 0) {
-      close(err_pipe[0]);
-      close(err_pipe[1]);
-    }
-    if (setup_pipe[0] >= 0) {
-      close(setup_pipe[0]);
-      close(setup_pipe[1]);
-    }
+    yg_posix_close_pipe(out_pipe);
+    yg_posix_close_pipe(err_pipe);
+    yg_posix_close_pipe(setup_pipe);
     return false;
   }
-  (void)fcntl(setup_pipe[1], F_SETFD, FD_CLOEXEC);
 
-  pid_t pid = fork();
+  pid_t pid = yg_posix_fork();
   if (pid < 0) {
     snprintf(res->err, sizeof(res->err), "fork failed: %s", strerror(errno));
-    close(out_pipe[0]);
-    close(out_pipe[1]);
-    close(err_pipe[0]);
-    close(err_pipe[1]);
-    close(setup_pipe[0]);
-    close(setup_pipe[1]);
+    yg_posix_close_pipe(out_pipe);
+    yg_posix_close_pipe(err_pipe);
+    yg_posix_close_pipe(setup_pipe);
     return false;
   }
 
@@ -192,21 +180,7 @@ static bool run_git_exec(const char *cwd, const char *const *argv,
     close(err_pipe[0]);
     close(setup_pipe[0]);
 
-    int devnull = open("/dev/null", O_RDONLY);
-    if (devnull >= 0) {
-      (void)dup2(devnull, STDIN_FILENO);
-      if (devnull > STDERR_FILENO) {
-        close(devnull);
-      }
-    }
-    (void)dup2(out_pipe[1], STDOUT_FILENO);
-    (void)dup2(err_pipe[1], STDERR_FILENO);
-    if (out_pipe[1] > STDERR_FILENO) {
-      close(out_pipe[1]);
-    }
-    if (err_pipe[1] > STDERR_FILENO) {
-      close(err_pipe[1]);
-    }
+    yg_posix_dup_stdio(out_pipe[1], err_pipe[1]);
 
     if (cwd && cwd[0] != '\0' && chdir(cwd) != 0) {
       char emsg[256];
