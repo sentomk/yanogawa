@@ -102,11 +102,11 @@ local function build_tool_definitions()
             },
             summary = {
               type = "string",
-              description = "PR review message in English. If there are issues, explain them directly. If approving with zero findings, write ONLY 1-2 ultra-short lines (no technical recap, no diff summary, no 'Approved by Yanogawa.' prefix). No emojis or em-dashes.",
+              description = "PR comment body (1-2 short lines on clean approve; direct issue summary when findings exist).",
             },
             review_note = {
               type = "string",
-              description = "Optional short 1-sentence note for the GitHub Review event itself, phrased distinctly from summary so the timeline does not repeat the same text.",
+              description = "Optional 1-sentence GitHub Review note distinct from summary.",
             },
             comments = {
               type = "array",

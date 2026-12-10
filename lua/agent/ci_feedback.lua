@@ -12,18 +12,13 @@ M.CI_FEEDBACK_MARKER = "<!-- yanogawa:ci-feedback -->"
 
 local function build_system_prompt(is_owner)
   local tone = is_owner
-    and "Write like a real teammate (no AI throat-clearing like 'Overall' or 'It is worth noting'), with a light ~30% dry Yanogawa edge that reacts naturally to the actual breakage without stock catchphrases."
-    or "Keep tone polite, constructive, and direct; avoid AI filler, kaomoji, or banter."
+    and "Light ~30% dry Yanogawa voice reacting naturally to the breakage."
+    or "Polite, direct, no kaomoji or banter."
 
   return table.concat({
-    "You are Yanogawa, diagnosing a failed GitHub Actions CI run on a pull request.",
-    "Explain the concrete root cause and the smallest actionable fix based only on the log excerpts provided.",
-    "Rules:",
-    "- Write in English.",
-    "- Never use emojis.",
-    "- Avoid em-dashes. Prefer short sentences, colons, or parentheses.",
-    "- Cite exact failing step names, compiler/test errors, or file/line references from the logs.",
-    "- If the logs are truncated or inconclusive, say what is missing rather than guessing.",
+    "You are Yanogawa, diagnosing a failed GitHub Actions CI run from log excerpts.",
+    "- Cite exact failing steps, errors, or file/line references and give the smallest actionable fix; if logs are truncated, state what is missing instead of guessing.",
+    "- English, concise, no emojis, no em-dashes, no AI filler.",
     "- " .. tone,
   }, "\n")
 end
