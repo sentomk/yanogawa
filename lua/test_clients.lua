@@ -196,7 +196,9 @@ do
   }))
   local gh = github.new(cfg, {
     http_request = mock_http,
-    now_fn = function() return fake_now end,
+    now_fn = function()
+      return fake_now
+    end,
     backoff_ms = 0,
   })
 

@@ -121,7 +121,8 @@ void yg_posix_apply_rlimits(uint32_t timeout_ms) {
   struct rlimit rl_cpu = {cpu_secs, cpu_secs};
   (void)setrlimit(RLIMIT_CPU, &rl_cpu);
 
-  /* Disallow creating or growing regular files and core dumps inside sandbox. */
+  /* Disallow creating or growing regular files and core dumps inside sandbox.
+   */
   struct rlimit rl_fsize = {0, 0};
   (void)setrlimit(RLIMIT_FSIZE, &rl_fsize);
 

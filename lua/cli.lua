@@ -102,8 +102,10 @@ local function cmd_review(args)
     if not owner then
       die("invalid --pr format; expected <owner/repo#number>")
     end
-    sys.log("INFO", string.format("Starting %s review for %s/%s#%d",
-      dry_run and "dry-run" or "live", owner, repo, pr_num))
+    sys.log(
+      "INFO",
+      string.format("Starting %s review for %s/%s#%d", dry_run and "dry-run" or "live", owner, repo, pr_num)
+    )
     res, err = review_agent.run({
       cfg = cfg,
       owner = owner,
@@ -117,7 +119,12 @@ local function cmd_review(args)
   elseif mode == "local" then
     local head_sha_res, sha_err = git.exec(local_repo, { "rev-parse", local_head })
     if not head_sha_res or head_sha_res.exit_code ~= 0 then
-      die("failed to resolve head ref '" .. tostring(local_head) .. "': " .. tostring(sha_err or (head_sha_res and head_sha_res.stderr)))
+      die(
+        "failed to resolve head ref '"
+          .. tostring(local_head)
+          .. "': "
+          .. tostring(sha_err or (head_sha_res and head_sha_res.stderr))
+      )
     end
     local head_sha = head_sha_res.stdout:gsub("%s+$", "")
 
@@ -171,16 +178,18 @@ local function cmd_review(args)
     print(res.rendered_comment)
   end
   print("")
-  print(string.format(
-    "[yanogawa] model=%s turns=%d tokens=%d (in=%d out=%d) memories=%d dry_run=%s",
-    tostring(res.model),
-    res.turns,
-    res.usage.total_tokens,
-    res.usage.prompt_tokens,
-    res.usage.completion_tokens,
-    res.memories_used,
-    tostring(res.dry_run)
-  ))
+  print(
+    string.format(
+      "[yanogawa] model=%s turns=%d tokens=%d (in=%d out=%d) memories=%d dry_run=%s",
+      tostring(res.model),
+      res.turns,
+      res.usage.total_tokens,
+      res.usage.prompt_tokens,
+      res.usage.completion_tokens,
+      res.memories_used,
+      tostring(res.dry_run)
+    )
+  )
 end
 
 local function cmd_memory(args)
@@ -211,20 +220,27 @@ local function cmd_memory(args)
     for i = 1, #rows do
       local m = rows[i]
       local rat = (m.rationale and m.rationale ~= "") and (" (" .. m.rationale .. ")") or ""
-      print(string.format(
-        "- #%d `[%s]` `[%s/%s]` (conf=%.2f, n=%d): %s%s",
-        m.id, m.visibility, m.scope, m.topic, m.confidence, m.evidence_count, m.rule, rat
-      ))
+      print(
+        string.format(
+          "- #%d `[%s]` `[%s/%s]` (conf=%.2f, n=%d): %s%s",
+          m.id,
+          m.visibility,
+          m.scope,
+          m.topic,
+          m.confidence,
+          m.evidence_count,
+          m.rule,
+          rat
+        )
+      )
     end
   elseif sub == "disable" then
     local id = tonumber(args[3])
     if not id or id < 1 or math.floor(id) ~= id then
       die("memory disable requires a positive integer <id>")
     end
-    local changes, err = conn:execute(
-      "UPDATE memories SET active = 0, updated_at = unixepoch() WHERE id = ? AND active = 1",
-      { id }
-    )
+    local changes, err =
+      conn:execute("UPDATE memories SET active = 0, updated_at = unixepoch() WHERE id = ? AND active = 1", { id })
     if changes == nil then
       die("failed to disable memory: " .. tostring(err))
     end

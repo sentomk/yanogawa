@@ -10,9 +10,7 @@ local Handle = {}
 Handle.__index = Handle
 
 local function is_valid_name(s)
-  return type(s) == "string" and #s > 0 and #s <= 100
-    and s:match("^[A-Za-z0-9._-]+$") ~= nil
-    and s ~= "." and s ~= ".."
+  return type(s) == "string" and #s > 0 and #s <= 100 and s:match("^[A-Za-z0-9._-]+$") ~= nil and s ~= "." and s ~= ".."
 end
 
 local function is_valid_ref(s)
@@ -167,7 +165,8 @@ function M.prepare_github(opts)
     fetch_args[#fetch_args + 1] = target_ref
   end
   if opts.base_branch and opts.base_branch ~= "" then
-    fetch_args[#fetch_args + 1] = string.format("+refs/heads/%s:refs/remotes/origin/%s", opts.base_branch, opts.base_branch)
+    fetch_args[#fetch_args + 1] =
+      string.format("+refs/heads/%s:refs/remotes/origin/%s", opts.base_branch, opts.base_branch)
   end
 
   local fetch_ok, fetch_err = run_git(mirror_path, fetch_args, fetch_opts)

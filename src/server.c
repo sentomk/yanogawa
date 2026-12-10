@@ -21,7 +21,8 @@
 
 int yg_server_run(const YgServerOpts *opts) {
   (void)opts;
-  fprintf(stderr, "yanogawa: webhook server is not implemented on Windows yet\n");
+  fprintf(stderr,
+          "yanogawa: webhook server is not implemented on Windows yet\n");
   return 1;
 }
 
@@ -258,8 +259,8 @@ static int worker_traceback(lua_State *L) {
     if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) {
       return 1;
     }
-    msg = lua_pushfstring(L, "(error object is a %s value)",
-                          luaL_typename(L, 1));
+    msg =
+        lua_pushfstring(L, "(error object is a %s value)", luaL_typename(L, 1));
   }
   luaL_traceback(L, L, msg, 1);
   return 1;
@@ -361,8 +362,8 @@ static void *worker_main(void *arg) {
       loaded_stamp = cur_stamp;
       if (!L) {
         char logbuf[256];
-        snprintf(logbuf, sizeof(logbuf),
-                 "worker %d failed to create Lua state", wid);
+        snprintf(logbuf, sizeof(logbuf), "worker %d failed to create Lua state",
+                 wid);
         server_log("ERROR", logbuf);
         job_free(job);
         queue_finish_one(st);
@@ -593,8 +594,8 @@ static void handle_ui_api(struct mg_connection *c, ServerState *st,
     }
 
     char *tok = mg_json_get_str(hm->body, "$.token");
-    bool ok = tok && ct_str_eq(tok, strlen(tok), st->ui_token,
-                               st->ui_token_len);
+    bool ok =
+        tok && ct_str_eq(tok, strlen(tok), st->ui_token, st->ui_token_len);
     mg_free(tok);
     if (!ok) {
       server_log("WARN", "rejected console UI login with invalid token");
@@ -742,9 +743,10 @@ static void http_server_ev(struct mg_connection *c, int ev, void *ev_data) {
     size_t queued = st->count;
     size_t inflight = st->inflight;
     pthread_mutex_unlock(&st->mu);
-    mg_http_reply(c, 200, "Content-Type: application/json\r\n",
-                  "{\"ok\":true,\"workers\":%d,\"queued\":%lu,\"inflight\":%lu}\n",
-                  st->workers, (unsigned long)queued, (unsigned long)inflight);
+    mg_http_reply(
+        c, 200, "Content-Type: application/json\r\n",
+        "{\"ok\":true,\"workers\":%d,\"queued\":%lu,\"inflight\":%lu}\n",
+        st->workers, (unsigned long)queued, (unsigned long)inflight);
     return;
   }
 
@@ -802,15 +804,16 @@ static void http_server_ev(struct mg_connection *c, int ev, void *ev_data) {
   if (!ev_hdr || !deliv_hdr || !is_safe_header_token(*ev_hdr) ||
       !is_safe_header_token(*deliv_hdr)) {
     mg_http_reply(c, 400, "Content-Type: application/json\r\n",
-                  "{\"error\":\"missing or invalid X-GitHub-Event or X-GitHub-Delivery\"}\n");
+                  "{\"error\":\"missing or invalid X-GitHub-Event or "
+                  "X-GitHub-Delivery\"}\n");
     return;
   }
 
   if (st->webhook_secret_len > 0) {
     struct mg_str *sig_hdr = mg_http_get_header(hm, "X-Hub-Signature-256");
-    if (!sig_hdr || !verify_webhook_sig(st->webhook_secret,
-                                        st->webhook_secret_len, hm->body.buf,
-                                        hm->body.len, *sig_hdr)) {
+    if (!sig_hdr ||
+        !verify_webhook_sig(st->webhook_secret, st->webhook_secret_len,
+                            hm->body.buf, hm->body.len, *sig_hdr)) {
       server_log("WARN", "rejected webhook with invalid signature");
       mg_http_reply(c, 401, "Content-Type: application/json\r\n",
                     "{\"error\":\"invalid webhook signature\"}\n");

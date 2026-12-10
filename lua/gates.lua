@@ -75,7 +75,12 @@ function M.get_required_checks(gh, owner, repo, base_branch, installation_id)
   for _, rule in ipairs(rules or {}) do
     if type(rule) == "table" and rule.type == "required_status_checks" and type(rule.parameters) == "table" then
       for _, chk in ipairs(rule.parameters.required_status_checks or {}) do
-        if type(chk) == "table" and type(chk.context) == "string" and chk.context ~= "" and not required[chk.context] then
+        if
+          type(chk) == "table"
+          and type(chk.context) == "string"
+          and chk.context ~= ""
+          and not required[chk.context]
+        then
           required[chk.context] = true
           count = count + 1
         end
@@ -174,14 +179,18 @@ function M.evaluate_ci(gh, owner, repo, sha, opts)
     if has_failed then
       local seen_ids = {}
       for _, fr in ipairs(failed_runs) do
-        if fr.id then seen_ids[fr.id] = true end
+        if fr.id then
+          seen_ids[fr.id] = true
+        end
       end
       for _, run in pairs(latest_by_name) do
         local concl = tostring(run.conclusion or ""):lower()
         if tostring(run.status or ""):lower() == "completed" and FAIL_CONCLUSIONS[concl] then
           if not run.id or not seen_ids[run.id] then
             failed_runs[#failed_runs + 1] = run
-            if run.id then seen_ids[run.id] = true end
+            if run.id then
+              seen_ids[run.id] = true
+            end
           end
         end
       end
@@ -435,7 +444,10 @@ function M.try_auto_merge(opts)
   -- 4. Auto-resolve Yanogawa's own earlier review threads before merging.
   local resolved = M.resolve_own_threads(gh, owner, repo, pr.number, cfg, installation_id)
   if resolved > 0 then
-    sys.log("INFO", string.format("auto-resolved %d Yanogawa review thread(s) on %s#%d", resolved, repo_full, pr.number))
+    sys.log(
+      "INFO",
+      string.format("auto-resolved %d Yanogawa review thread(s) on %s#%d", resolved, repo_full, pr.number)
+    )
   end
 
   -- 5. Merge with expected head SHA safety guard.
@@ -444,7 +456,16 @@ function M.try_auto_merge(opts)
     if claimed_base and conn then
       schema.release_merge_base(conn, repo_full, base_branch, pr.number)
     end
-    sys.log("WARN", string.format("auto-merge rejected for %s#%d (HTTP %s): %s", repo_full, pr.number, tostring(mstatus or "?"), tostring(merr)))
+    sys.log(
+      "WARN",
+      string.format(
+        "auto-merge rejected for %s#%d (HTTP %s): %s",
+        repo_full,
+        pr.number,
+        tostring(mstatus or "?"),
+        tostring(merr)
+      )
+    )
     return false, merr
   end
 
@@ -487,7 +508,8 @@ function M.retry_base_merges(opts)
   -- Clear any existing base-branch lock now that the base tip finished CI.
   if conn then
     conn:execute("DELETE FROM merge_claims WHERE repo = ? AND base_branch = ?", {
-      owner .. "/" .. repo, base_branch,
+      owner .. "/" .. repo,
+      base_branch,
     })
   end
 

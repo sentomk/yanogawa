@@ -48,8 +48,8 @@ local sample_diff = table.concat({
   "--- a/lua/smoke.lua",
   "+++ b/lua/smoke.lua",
   "@@ -1,1 +1,2 @@",
-  " assert(os == nil, \"os library must be disabled\")",
-  "+assert(io == nil, \"io library must be disabled\")",
+  ' assert(os == nil, "os library must be disabled")',
+  '+assert(io == nil, "io library must be disabled")',
 }, "\n") .. "\n"
 
 -- 1. Owner PR dry-run: real sandboxed tools + hunk validation + consistency check
@@ -106,7 +106,7 @@ do
                     type = "function",
                     ["function"] = {
                       name = "list_files",
-                      arguments = '{}',
+                      arguments = "{}",
                     },
                   },
                 }),
@@ -126,7 +126,10 @@ do
       end
       assert(tool_text:find("assert(os == nil", 1, true) ~= nil, "read_lines output missing")
       assert(tool_text:find("yanogawa runtime ok", 1, true) ~= nil, "search_code output missing")
-      assert(tool_text:find("yanogawa.example.json", 1, true) ~= nil, "root file must not be truncated behind third_party/")
+      assert(
+        tool_text:find("yanogawa.example.json", 1, true) ~= nil,
+        "root file must not be truncated behind third_party/"
+      )
       assert(tool_text:find("third_party/ (", 1, true) ~= nil, "third_party/ must be collapsed in full list_files")
 
       -- Try submitting an out-of-hunk line number (999) to test self-correction.
@@ -151,7 +154,13 @@ do
                         verdict = "comment",
                         summary = "Checking line.",
                         comments = json.array({
-                          { path = "lua/smoke.lua", line = 999, side = "RIGHT", severity = "low", body = "Out of hunk." },
+                          {
+                            path = "lua/smoke.lua",
+                            line = 999,
+                            side = "RIGHT",
+                            severity = "low",
+                            body = "Out of hunk.",
+                          },
                         }),
                       }),
                     },
@@ -165,7 +174,10 @@ do
       }
     elseif turn == 3 then
       local last = body.messages[#body.messages]
-      assert(last.content:find("valid RIGHT ranges: 1-2", 1, true) ~= nil, "expected valid range hint: " .. last.content)
+      assert(
+        last.content:find("valid RIGHT ranges: 1-2", 1, true) ~= nil,
+        "expected valid range hint: " .. last.content
+      )
 
       -- Try inconsistent verdict (approve with high severity finding).
       return {
@@ -264,7 +276,10 @@ do
   assert(res.memories_used == 2)
   assert(captured_sys_prompt:find("OWNER_PRIVATE_RULE_MARKER", 1, true) ~= nil)
   assert(captured_sys_prompt:find("Always check allocation results", 1, true) ~= nil)
-  assert(captured_sys_prompt:find("longtime companion", 1, true) ~= nil, "owner prompt should include owner persona grounding")
+  assert(
+    captured_sys_prompt:find("longtime companion", 1, true) ~= nil,
+    "owner prompt should include owner persona grounding"
+  )
   assert(captured_sys_prompt:find("skateboard", 1, true) == nil, "prompt should not inject literal backstory nouns")
   assert(res.review.verdict == "approve")
   assert(res.turns == 4)
@@ -273,11 +288,16 @@ do
   assert(res.rendered_comment:find("Yanogawa Review:", 1, true) == nil, "review heading should be omitted")
   assert(res.rendered_comment:find("The sandbox assertions look clean.", 1, true) ~= nil)
   assert(res.github_review_body == "Approved by Yanogawa.\n\nClean landing, nothing left dangling.")
-  assert(res.github_review_body:find("The sandbox assertions look clean", 1, true) == nil, "review body must not duplicate summary")
+  assert(
+    res.github_review_body:find("The sandbox assertions look clean", 1, true) == nil,
+    "review body must not duplicate summary"
+  )
 
-  local run_row = assert(conn:query_one(
-    "SELECT status, input_tokens, output_tokens FROM pr_runs WHERE repo = 'sentomk/yanogawa' AND pr_number = 10"
-  ))
+  local run_row = assert(
+    conn:query_one(
+      "SELECT status, input_tokens, output_tokens FROM pr_runs WHERE repo = 'sentomk/yanogawa' AND pr_number = 10"
+    )
+  )
   assert(run_row.status == "completed")
   assert(run_row.input_tokens == 1040)
   assert(run_row.output_tokens == 130)
@@ -389,9 +409,8 @@ do
   assert(gh_calls.comment_created == true and gh_calls.review_submitted == true)
   assert(res.published_comment_id == 8801)
 
-  local run_row = assert(conn:query_one(
-    "SELECT status, comment_id FROM pr_runs WHERE repo = 'sentomk/yanogawa' AND pr_number = 11"
-  ))
+  local run_row =
+    assert(conn:query_one("SELECT status, comment_id FROM pr_runs WHERE repo = 'sentomk/yanogawa' AND pr_number = 11"))
   assert(run_row.status == "completed" and run_row.comment_id == 8801)
 end
 
@@ -476,7 +495,10 @@ do
   }))
 
   assert(gh_calls.issue_comment_posted == false)
-  assert(gh_calls.review_body == "Approved by Yanogawa.\n\nFine, it looks clean.\nMerge it before I change my mind. (￣^￣)")
+  assert(
+    gh_calls.review_body
+      == "Approved by Yanogawa.\n\nFine, it looks clean.\nMerge it before I change my mind. (￣^￣)"
+  )
   assert(res.published_comment_id == nil)
 end
 

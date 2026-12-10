@@ -40,7 +40,8 @@ webhook.handle(job)
 assert(dispatch_count == 1)
 
 local conn_check <close> = assert(db.open(db_path))
-local row = assert(conn_check:query_one("SELECT status, repo FROM deliveries WHERE delivery_id = ?", { job.delivery_id }))
+local row =
+  assert(conn_check:query_one("SELECT status, repo FROM deliveries WHERE delivery_id = ?", { job.delivery_id }))
 assert(row.status == "done" and row.repo == "sentomk/yanogawa")
 assert(conn_check:execute("DELETE FROM deliveries WHERE delivery_id = ?", { job.delivery_id }))
 conn_check:close()

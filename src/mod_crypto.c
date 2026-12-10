@@ -188,11 +188,10 @@ static int l_constant_time_eq(lua_State *L) {
   size_t b_len = 0;
   const char *a = luaL_checklstring(L, 1, &a_len);
   const char *b = luaL_checklstring(L, 2, &b_len);
-  lua_pushboolean(
-      L, ct_equal((const unsigned char *)a, a_len, (const unsigned char *)b,
-                  b_len)
-             ? 1
-             : 0);
+  lua_pushboolean(L, ct_equal((const unsigned char *)a, a_len,
+                              (const unsigned char *)b, b_len)
+                         ? 1
+                         : 0);
   return 1;
 }
 
@@ -303,8 +302,8 @@ static int l_verify_rs256(lua_State *L) {
   mbedtls_pk_context pk;
   mbedtls_pk_init(&pk);
 
-  int rc = mbedtls_pk_parse_public_key(&pk, (const unsigned char *)pem,
-                                       pem_len + 1);
+  int rc =
+      mbedtls_pk_parse_public_key(&pk, (const unsigned char *)pem, pem_len + 1);
   if (rc != 0) {
     /* Fall back to parsing a private key PEM (contains the public key too). */
     mbedtls_entropy_context entropy;
@@ -360,9 +359,9 @@ static int l_github_app_jwt(lua_State *L) {
   char payload_json[256];
   long long iat = (long long)now_val - 60;
   long long exp = (long long)now_val + 540;
-  int pn = snprintf(payload_json, sizeof(payload_json),
-                    "{\"iat\":%lld,\"exp\":%lld,\"iss\":\"%s\"}", iat, exp,
-                    app_id);
+  int pn =
+      snprintf(payload_json, sizeof(payload_json),
+               "{\"iat\":%lld,\"exp\":%lld,\"iss\":\"%s\"}", iat, exp, app_id);
   if (pn <= 0 || (size_t)pn >= sizeof(payload_json)) {
     lua_pushnil(L);
     lua_pushliteral(L, "JWT payload too large");
@@ -406,9 +405,9 @@ static int l_github_app_jwt(lua_State *L) {
   char err[256];
   err[0] = '\0';
 
-  int rc = sign_rs256_raw(pem, pem_len, (const unsigned char *)signing_input,
-                          signing_len, sig, sizeof(sig), &sig_len, err,
-                          sizeof(err));
+  int rc =
+      sign_rs256_raw(pem, pem_len, (const unsigned char *)signing_input,
+                     signing_len, sig, sizeof(sig), &sig_len, err, sizeof(err));
   if (rc != 0) {
     free(signing_input);
     free(h_b64);

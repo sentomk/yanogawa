@@ -49,7 +49,7 @@ function M.build_review_system_prompt(opts)
       "",
       "Voice (external contributor PR):",
       "- Be polite, direct, and professional; no kaomoji or banter.",
-      "- Clean approve (zero findings): 1 short line in `summary` (e.g. \"Looks good to me.\").",
+      '- Clean approve (zero findings): 1 short line in `summary` (e.g. "Looks good to me.").',
       "- With findings: explain concrete issues directly and set a brief distinct `review_note`.",
     }
   end
@@ -105,10 +105,12 @@ function M.build_review_user_prompt(ctx)
   local parts = {
     string.format("PR #%s: %s", tostring(pr.number or "local"), tostring(pr.title or "(untitled)")),
     string.format("Author: %s", tostring((pr.user and pr.user.login) or "unknown")),
-    string.format("Base -> Head: %s -> %s (head SHA: %s)",
+    string.format(
+      "Base -> Head: %s -> %s (head SHA: %s)",
       tostring((pr.base and pr.base.ref) or "base"),
       tostring((pr.head and pr.head.ref) or "head"),
-      tostring((pr.head and pr.head.sha) or "HEAD")),
+      tostring((pr.head and pr.head.sha) or "HEAD")
+    ),
     "",
     "PR Description:",
     body_text,
@@ -141,10 +143,8 @@ function M.render_review_comment(review, _ctx)
     for i = 1, #comments do
       local c = comments[i]
       local sev = (c.severity or "medium"):upper()
-      lines[#lines + 1] = string.format(
-        "%d. **[%s]** `%s:%d` (%s): %s",
-        i, sev, c.path, c.line, c.side or "RIGHT", c.body
-      )
+      lines[#lines + 1] =
+        string.format("%d. **[%s]** `%s:%d` (%s): %s", i, sev, c.path, c.line, c.side or "RIGHT", c.body)
     end
   end
 

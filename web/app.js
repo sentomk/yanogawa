@@ -62,10 +62,10 @@
     try {
       data = text ? JSON.parse(text) : {};
     } catch (_) {
-      data = { error: text || ("HTTP " + res.status) };
+      data = { error: text || "HTTP " + res.status };
     }
     if (!res.ok) {
-      const err = new Error(data.error || ("HTTP " + res.status));
+      const err = new Error(data.error || "HTTP " + res.status);
       err.status = res.status;
       throw err;
     }
@@ -114,7 +114,7 @@
     $("stat-runs").textContent = fmtNum(cnt.runs_total);
     $("stat-memories").textContent = fmtNum(cnt.memories_active);
     $("stat-model").textContent = shortModel(srv.review_model) + " (" + (srv.workers || 0) + "w)";
-    $("stat-tokens").textContent = cnt.tokens_total ? (fmtNum(cnt.tokens_total) + " tokens") : "";
+    $("stat-tokens").textContent = cnt.tokens_total ? fmtNum(cnt.tokens_total) + " tokens" : "";
 
     // Merge locks: hidden completely when empty to reduce clutter
     const locks = data.locks || [];
@@ -122,14 +122,29 @@
     if (locks.length > 0) {
       let html = '<div class="item-list">';
       for (const lk of locks) {
-        html += '<div class="item">' +
+        html +=
+          '<div class="item">' +
           '<div class="item-primary">' +
-          '<span class="item-headline">' + esc(lk.repo) + " (" + esc(lk.base_branch) + ")</span>" +
-          '<button class="link-btn link-btn--danger" type="button" data-release-repo="' + esc(lk.repo) + '" data-release-branch="' + esc(lk.base_branch) + '">release</button>' +
+          '<span class="item-headline">' +
+          esc(lk.repo) +
+          " (" +
+          esc(lk.base_branch) +
+          ")</span>" +
+          '<button class="link-btn link-btn--danger" type="button" data-release-repo="' +
+          esc(lk.repo) +
+          '" data-release-branch="' +
+          esc(lk.base_branch) +
+          '">release</button>' +
           "</div>" +
           '<div class="item-meta">' +
-          "<span>PR #" + esc(lk.pr_number) + " · " + esc(String(lk.head_sha || "").slice(0, 8)) + "</span>" +
-          "<span>expires " + fmtTime(lk.expires_at) + "</span>" +
+          "<span>PR #" +
+          esc(lk.pr_number) +
+          " · " +
+          esc(String(lk.head_sha || "").slice(0, 8)) +
+          "</span>" +
+          "<span>expires " +
+          fmtTime(lk.expires_at) +
+          "</span>" +
           "</div>" +
           "</div>";
       }
@@ -146,14 +161,29 @@
       let html = '<div class="item-list">';
       for (const r of runs) {
         const totalTok = (Number(r.input_tokens) || 0) + (Number(r.output_tokens) || 0);
-        html += '<div class="item">' +
+        html +=
+          '<div class="item">' +
           '<div class="item-primary">' +
-          '<span class="item-headline">' + esc(r.repo) + "#" + esc(r.pr_number) + "</span>" +
+          '<span class="item-headline">' +
+          esc(r.repo) +
+          "#" +
+          esc(r.pr_number) +
+          "</span>" +
           statusText(r.status) +
           "</div>" +
           '<div class="item-meta">' +
-          "<span>" + esc(r.kind) + " · " + esc(String(r.head_sha || "").slice(0, 8)) + " · " + esc(shortModel(r.model)) + "</span>" +
-          "<span>" + fmtNum(totalTok) + " tok · " + fmtTime(r.updated_at) + "</span>" +
+          "<span>" +
+          esc(r.kind) +
+          " · " +
+          esc(String(r.head_sha || "").slice(0, 8)) +
+          " · " +
+          esc(shortModel(r.model)) +
+          "</span>" +
+          "<span>" +
+          fmtNum(totalTok) +
+          " tok · " +
+          fmtTime(r.updated_at) +
+          "</span>" +
           "</div>" +
           "</div>";
       }
@@ -165,18 +195,29 @@
     const delivs = data.deliveries || [];
     $("deliveries-summary").textContent = "Webhook deliveries (" + delivs.length + ")";
     if (delivs.length === 0) {
-      $("deliveries-container").innerHTML = '<p class="empty-state">No webhook deliveries recorded.</p>';
+      $("deliveries-container").innerHTML =
+        '<p class="empty-state">No webhook deliveries recorded.</p>';
     } else {
       let html = '<div class="item-list">';
       for (const d of delivs) {
-        html += '<div class="item">' +
+        html +=
+          '<div class="item">' +
           '<div class="item-primary">' +
-          '<span class="item-headline">' + esc(d.event) + " · " + esc(d.repo) + (d.pr_number ? "#" + esc(d.pr_number) : "") + "</span>" +
+          '<span class="item-headline">' +
+          esc(d.event) +
+          " · " +
+          esc(d.repo) +
+          (d.pr_number ? "#" + esc(d.pr_number) : "") +
+          "</span>" +
           statusText(d.status) +
           "</div>" +
           '<div class="item-meta">' +
-          "<span>" + esc(String(d.delivery_id || "").slice(0, 20)) + "</span>" +
-          "<span>" + fmtTime(d.received_at) + "</span>" +
+          "<span>" +
+          esc(String(d.delivery_id || "").slice(0, 20)) +
+          "</span>" +
+          "<span>" +
+          fmtTime(d.received_at) +
+          "</span>" +
           "</div>" +
           "</div>";
       }
@@ -205,8 +246,7 @@
       return m.visibility === state.memFilter;
     });
     if (filtered.length === 0) {
-      $("memories-container").innerHTML =
-        '<p class="empty-state">No memories in this view.</p>';
+      $("memories-container").innerHTML = '<p class="empty-state">No memories in this view.</p>';
       return;
     }
 
@@ -214,15 +254,36 @@
     for (const m of filtered) {
       const visCls = m.visibility === "owner_only" ? "st--warn" : "st--accent";
       const cls = m.active ? "item" : "item is-inactive";
-      html += '<div class="' + cls + '">' +
-        '<div class="item-prose">' + esc(m.rule) + "</div>" +
+      html +=
+        '<div class="' +
+        cls +
+        '">' +
+        '<div class="item-prose">' +
+        esc(m.rule) +
+        "</div>" +
         (m.rationale ? '<div class="item-note">' + esc(m.rationale) + "</div>" : "") +
         '<div class="item-meta">' +
-        '<span>' + esc(m.scope) + "/" + esc(m.topic) + ' · <span class="st ' + visCls + '">' + esc(m.visibility) + "</span></span>" +
+        "<span>" +
+        esc(m.scope) +
+        "/" +
+        esc(m.topic) +
+        ' · <span class="st ' +
+        visCls +
+        '">' +
+        esc(m.visibility) +
+        "</span></span>" +
         '<span class="item-actions">' +
-        '<button class="link-btn" type="button" data-mem-edit="' + esc(m.id) + '">edit</button>' +
-        '<button class="link-btn" type="button" data-mem-toggle="' + esc(m.id) + '" data-field="visibility">visibility</button>' +
-        '<button class="link-btn" type="button" data-mem-toggle="' + esc(m.id) + '" data-field="active">' + (m.active ? "disable" : "enable") + "</button>" +
+        '<button class="link-btn" type="button" data-mem-edit="' +
+        esc(m.id) +
+        '">edit</button>' +
+        '<button class="link-btn" type="button" data-mem-toggle="' +
+        esc(m.id) +
+        '" data-field="visibility">visibility</button>' +
+        '<button class="link-btn" type="button" data-mem-toggle="' +
+        esc(m.id) +
+        '" data-field="active">' +
+        (m.active ? "disable" : "enable") +
+        "</button>" +
         "</span>" +
         "</div>" +
         "</div>";
@@ -253,7 +314,7 @@
     $("mem-visibility").value = mem ? mem.visibility : "public";
     $("mem-confidence").value = mem ? Number(mem.confidence || 0.85).toFixed(2) : "0.90";
     $("mem-rule").value = mem ? mem.rule : "";
-    $("mem-rationale").value = mem ? (mem.rationale || "") : "";
+    $("mem-rationale").value = mem ? mem.rationale || "" : "";
     $("memory-editor").hidden = false;
     $("mem-rule").focus();
   }
@@ -279,10 +340,16 @@
     div.className = "chat-msg " + (role === "user" ? "chat-msg--user" : "chat-msg--bot");
     div.innerHTML =
       '<div class="chat-msg-head">' +
-      "<span>" + (role === "user" ? "you" : "yanogawa") + "</span>" +
-      "<span>" + esc(meta || "") + "</span>" +
+      "<span>" +
+      (role === "user" ? "you" : "yanogawa") +
+      "</span>" +
+      "<span>" +
+      esc(meta || "") +
+      "</span>" +
       "</div>" +
-      '<div class="chat-msg-body">' + esc(body) + "</div>";
+      '<div class="chat-msg-body">' +
+      esc(body) +
+      "</div>";
     log.appendChild(div);
   }
 
@@ -491,8 +558,15 @@
         chip.textContent = r.verdict || "done";
         const tok = r.usage ? fmtNum(r.usage.total_tokens) : "0";
         meta.textContent =
-          shortModel(r.model) + " · " + (r.turns || 0) + " turns · " + tok + " tok · " +
-          (r.memories_used || 0) + " mem" + (r.dry_run ? " · dry-run" : "");
+          shortModel(r.model) +
+          " · " +
+          (r.turns || 0) +
+          " turns · " +
+          tok +
+          " tok · " +
+          (r.memories_used || 0) +
+          " mem" +
+          (r.dry_run ? " · dry-run" : "");
         out.textContent = r.rendered_comment || r.summary || "(empty)";
       }
     } catch (err) {

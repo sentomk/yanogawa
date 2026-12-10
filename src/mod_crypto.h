@@ -14,7 +14,8 @@
  * - crypto.base64url_encode(data) -> str
  * - crypto.sign_rs256(pem_private_key, message) -> raw_sig | nil, err
  * - crypto.verify_rs256(pem_key, message, raw_sig) -> boolean | nil, err
- * - crypto.github_app_jwt(app_id, pem_private_key [, now_unix]) -> jwt | nil, err
+ * - crypto.github_app_jwt(app_id, pem_private_key [, now_unix]) -> jwt | nil,
+ * err
  */
 int yg_luaopen_crypto(lua_State *L);
 

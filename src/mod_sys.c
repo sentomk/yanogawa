@@ -182,8 +182,7 @@ static int l_monotonic_ms(lua_State *L) {
     lua_pushinteger(L, 0);
     return 1;
   }
-  uint64_t ms =
-      (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+  uint64_t ms = (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
   lua_pushinteger(L, (lua_Integer)ms);
 #endif
   return 1;

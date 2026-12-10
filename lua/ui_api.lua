@@ -70,9 +70,9 @@ function M.handle(req)
 
   if uri == "/api/ui/overview" and method == "GET" then
     local mem_cnt = assert(conn:query_one("SELECT COUNT(*) AS n FROM memories WHERE active = 1"))
-    local run_agg = assert(conn:query_one(
-      "SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens FROM pr_runs"
-    ))
+    local run_agg = assert(
+      conn:query_one("SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens + output_tokens), 0) AS tokens FROM pr_runs")
+    )
     local deliv_cnt = assert(conn:query_one("SELECT COUNT(*) AS n FROM deliveries"))
     local runs = assert(conn:query([[
       SELECT id, repo, pr_number, head_sha, kind, status, comment_id, model,
@@ -141,8 +141,12 @@ function M.handle(req)
     local rationale = type(body.rationale) == "string" and body.rationale:gsub("^%s+", ""):gsub("%s+$", "") or ""
     local visibility = body.visibility == "owner_only" and "owner_only" or "public"
     local confidence = tonumber(body.confidence) or 0.85
-    if confidence < 0.0 then confidence = 0.0 end
-    if confidence > 1.0 then confidence = 1.0 end
+    if confidence < 0.0 then
+      confidence = 0.0
+    end
+    if confidence > 1.0 then
+      confidence = 1.0
+    end
 
     if scope == "" or topic == "" or rule == "" then
       return err_json(400, "scope, topic, and rule are required")
@@ -194,13 +198,17 @@ function M.handle(req)
         "UPDATE memories SET active = CASE WHEN active = 1 THEN 0 ELSE 1 END, updated_at = unixepoch() WHERE id = ?",
         { math.floor(id) }
       )
-      if ch == nil then return err_json(400, uerr) end
+      if ch == nil then
+        return err_json(400, uerr)
+      end
     elseif field == "visibility" then
       local ch, uerr = conn:execute(
         "UPDATE memories SET visibility = CASE WHEN visibility = 'public' THEN 'owner_only' ELSE 'public' END, updated_at = unixepoch() WHERE id = ?",
         { math.floor(id) }
       )
-      if ch == nil then return err_json(400, uerr) end
+      if ch == nil then
+        return err_json(400, uerr)
+      end
     else
       return err_json(400, "field must be 'active' or 'visibility'")
     end
@@ -215,11 +223,11 @@ function M.handle(req)
     if type(body.repo) ~= "string" or type(body.base_branch) ~= "string" then
       return err_json(400, "repo and base_branch are required")
     end
-    local ch, uerr = conn:execute(
-      "DELETE FROM merge_claims WHERE repo = ? AND base_branch = ?",
-      { body.repo, body.base_branch }
-    )
-    if ch == nil then return err_json(400, uerr) end
+    local ch, uerr =
+      conn:execute("DELETE FROM merge_claims WHERE repo = ? AND base_branch = ?", { body.repo, body.base_branch })
+    if ch == nil then
+      return err_json(400, uerr)
+    end
     return ok_json(200, { ok = true, deleted = ch })
   end
 
@@ -316,10 +324,7 @@ function M.run_job(job_id)
   local cfg = assert(config.load())
   local conn <close> = assert(open_db(cfg))
 
-  local row = assert(conn:query_one(
-    "SELECT id, kind, status, request_json FROM ui_jobs WHERE id = ?",
-    { job_id }
-  ))
+  local row = assert(conn:query_one("SELECT id, kind, status, request_json FROM ui_jobs WHERE id = ?", { job_id }))
   if not row or row.status ~= "queued" then
     return
   end

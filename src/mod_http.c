@@ -17,9 +17,9 @@
 #include <string.h>
 
 #if defined(_WIN32)
+#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <windows.h>
 #else
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -126,8 +126,8 @@ static char *filter_pem_bundle(const char *raw, size_t raw_len,
 
     mbedtls_x509_crt crt;
     mbedtls_x509_crt_init(&crt);
-    int rc = mbedtls_x509_crt_parse(&crt, (const unsigned char *)tmp,
-                                    blk_len + 1);
+    int rc =
+        mbedtls_x509_crt_parse(&crt, (const unsigned char *)tmp, blk_len + 1);
     mbedtls_x509_crt_free(&crt);
 
     if (rc == 0) {
@@ -200,7 +200,7 @@ typedef struct {
   size_t max_bytes;
   char *data;
   size_t cap;
-  size_t len;      /* head mode: stored bytes; tail mode: valid bytes (<= cap) */
+  size_t len; /* head mode: stored bytes; tail mode: valid bytes (<= cap) */
   size_t ring_pos; /* tail mode: next write index */
   bool truncated;
 } BodySink;
@@ -363,11 +363,7 @@ typedef enum {
   BODY_EOF
 } BodyFraming;
 
-typedef enum {
-  CHUNK_SIZE = 0,
-  CHUNK_DATA,
-  CHUNK_CRLF
-} ChunkState;
+typedef enum { CHUNK_SIZE = 0, CHUNK_DATA, CHUNK_CRLF } ChunkState;
 
 typedef struct {
   const char *url;
@@ -481,8 +477,7 @@ static void send_http_request(struct mg_connection *c, const HttpHop *hop) {
               hop->req_headers[i].value);
   }
 
-  bool needs_cl = hop->req_body_len > 0 ||
-                  ascii_ieq(hop->method, "POST") ||
+  bool needs_cl = hop->req_body_len > 0 || ascii_ieq(hop->method, "POST") ||
                   ascii_ieq(hop->method, "PUT") ||
                   ascii_ieq(hop->method, "PATCH");
   if (needs_cl && !header_present_in_req(hop, "content-length")) {
@@ -511,8 +506,7 @@ static void consume_body_bytes(struct mg_connection *c, HttpHop *hop) {
   if (hop->framing == BODY_CONTENT_LENGTH) {
     if (c->recv.len > 0) {
       uint64_t rem = hop->content_length - hop->body_received;
-      size_t take =
-          (uint64_t)c->recv.len <= rem ? c->recv.len : (size_t)rem;
+      size_t take = (uint64_t)c->recv.len <= rem ? c->recv.len : (size_t)rem;
       sink_write(&hop->sink, (const char *)c->recv.buf, take);
       hop->body_received += take;
       mg_iobuf_del(&c->recv, 0, take);
@@ -586,7 +580,8 @@ static void consume_body_bytes(struct mg_connection *c, HttpHop *hop) {
       hop->chunk_rem = (size_t)chunk_len;
       hop->chunk_state = CHUNK_DATA;
     } else if (hop->chunk_state == CHUNK_DATA) {
-      size_t take = c->recv.len <= hop->chunk_rem ? c->recv.len : hop->chunk_rem;
+      size_t take =
+          c->recv.len <= hop->chunk_rem ? c->recv.len : hop->chunk_rem;
       sink_write(&hop->sink, (const char *)c->recv.buf, take);
       hop->body_received += take;
       hop->chunk_rem -= take;
@@ -615,7 +610,8 @@ static void consume_body_bytes(struct mg_connection *c, HttpHop *hop) {
   }
 }
 
-static void capture_resp_headers(HttpHop *hop, const struct mg_http_message *hm) {
+static void capture_resp_headers(HttpHop *hop,
+                                 const struct mg_http_message *hm) {
   size_t count = 0;
   for (size_t i = 0; i < MG_MAX_HTTP_HEADERS; i++) {
     if (hm->headers[i].name.len == 0) {
@@ -708,7 +704,8 @@ static void http_client_ev(struct mg_connection *c, int ev, void *ev_data) {
   } else if (ev == MG_EV_ERROR) {
     const char *msg = (const char *)ev_data;
     if (!hop->done && !hop->failed) {
-      snprintf(hop->err, sizeof(hop->err), "%s", msg ? msg : "connection error");
+      snprintf(hop->err, sizeof(hop->err), "%s",
+               msg ? msg : "connection error");
       hop->failed = true;
     }
   } else if (ev == MG_EV_CLOSE) {
@@ -940,9 +937,8 @@ static int l_http_request(lua_State *L) {
   }
   size_t url_len = 0;
   const char *orig_url = lua_tolstring(L, -1, &url_len);
-  if (has_crlf(orig_url, url_len) ||
-      (strncmp(orig_url, "http://", 7) != 0 &&
-       strncmp(orig_url, "https://", 8) != 0)) {
+  if (has_crlf(orig_url, url_len) || (strncmp(orig_url, "http://", 7) != 0 &&
+                                      strncmp(orig_url, "https://", 8) != 0)) {
     lua_pop(L, 1);
     lua_pushnil(L);
     lua_pushliteral(L, "opts.url must be a valid http:// or https:// URL");
@@ -1179,7 +1175,8 @@ static int l_http_request(lua_State *L) {
         }
         char *next_url = resolve_redirect_url(cur_url, loc);
         if (!next_url) {
-          snprintf(hop.err, sizeof(hop.err), "out of memory resolving redirect");
+          snprintf(hop.err, sizeof(hop.err),
+                   "out of memory resolving redirect");
           ok = false;
           break;
         }

@@ -115,7 +115,10 @@ local function build_tool_definitions()
                 type = "object",
                 properties = {
                   path = { type = "string", description = "Relative file path present in the PR diff." },
-                  line = { type = "integer", description = "1-based line number from R:<line> or L:<line> in the diff." },
+                  line = {
+                    type = "integer",
+                    description = "1-based line number from R:<line> or L:<line> in the diff.",
+                  },
                   side = {
                     type = "string",
                     enum = json.array({ "RIGHT", "LEFT" }),
@@ -328,10 +331,8 @@ local function make_handlers(wt_path, parsed_diff)
       table.sort(collapsed_keys)
       for i = 1, #collapsed_keys do
         local k = collapsed_keys[i]
-        out_lines[#out_lines + 1] = string.format(
-          "%s/ (%d files collapsed; pass path_prefix=\"%s/\" to list)",
-          k, collapsed_counts[k], k
-        )
+        out_lines[#out_lines + 1] =
+          string.format('%s/ (%d files collapsed; pass path_prefix="%s/" to list)', k, collapsed_counts[k], k)
       end
 
       local out = table.concat(out_lines, "\n")
@@ -632,10 +633,7 @@ function M.run(opts)
 
   if not loop_res then
     if conn and run_id then
-      conn:execute(
-        "UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?",
-        { run_id }
-      )
+      conn:execute("UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?", { run_id })
     end
     cleanup_resources()
     return nil, loop_err
@@ -646,7 +644,8 @@ function M.run(opts)
     -- Fallback if the model returned plain prose without calling submit_review.
     review = {
       verdict = "comment",
-      summary = (loop_res.content and loop_res.content ~= "") and loop_res.content or "Review completed without findings.",
+      summary = (loop_res.content and loop_res.content ~= "") and loop_res.content
+        or "Review completed without findings.",
       comments = {},
     }
   end
@@ -667,7 +666,12 @@ function M.run(opts)
       -- Clean first-pass approvals only post the GitHub APPROVE review card.
       -- If an earlier review round left a persistent comment, update it cleanly.
       local comment_res, cerr = gh:update_existing_persistent_comment(
-        opts.owner, opts.repo, pr_num, prompts.REVIEW_MARKER, rendered_comment, opts.installation_id
+        opts.owner,
+        opts.repo,
+        pr_num,
+        prompts.REVIEW_MARKER,
+        rendered_comment,
+        opts.installation_id
       )
       if cerr then
         sys.log("WARN", "failed to check/update existing review comment: " .. tostring(cerr))
@@ -676,7 +680,12 @@ function M.run(opts)
       end
     else
       local comment_res, cerr = gh:upsert_persistent_comment(
-        opts.owner, opts.repo, pr_num, prompts.REVIEW_MARKER, rendered_comment, opts.installation_id
+        opts.owner,
+        opts.repo,
+        pr_num,
+        prompts.REVIEW_MARKER,
+        rendered_comment,
+        opts.installation_id
       )
       if not comment_res then
         if conn and run_id then
@@ -698,9 +707,7 @@ function M.run(opts)
         body = c.body,
       }
     end
-    local should_submit_review = (review.verdict ~= "comment")
-      or (#gh_inline > 0)
-      or (github_review_body ~= "")
+    local should_submit_review = (review.verdict ~= "comment") or (#gh_inline > 0) or (github_review_body ~= "")
     if should_submit_review then
       local rev_res, rerr = gh:submit_review(
         opts.owner,

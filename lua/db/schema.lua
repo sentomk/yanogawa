@@ -188,10 +188,12 @@ end
 function M.claim_merge_base(conn, repo, base_branch, pr_number, head_sha, ttl_secs)
   local ttl = ttl_secs or 900
   return conn:transaction(function(c)
-    assert(c:execute(
-      "DELETE FROM merge_claims WHERE repo = ? AND base_branch = ? AND expires_at <= unixepoch()",
-      { repo, base_branch }
-    ))
+    assert(
+      c:execute(
+        "DELETE FROM merge_claims WHERE repo = ? AND base_branch = ? AND expires_at <= unixepoch()",
+        { repo, base_branch }
+      )
+    )
 
     local existing, err = c:query_one(
       "SELECT pr_number, head_sha FROM merge_claims WHERE repo = ? AND base_branch = ?",

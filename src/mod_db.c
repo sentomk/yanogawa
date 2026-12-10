@@ -43,8 +43,7 @@ static bool bind_value(lua_State *L, sqlite3_stmt *stmt, int param_idx,
   if (t == LUA_TNIL || is_null_sentinel(L, val_idx)) {
     rc = sqlite3_bind_null(stmt, param_idx);
   } else if (t == LUA_TBOOLEAN) {
-    rc = sqlite3_bind_int64(stmt, param_idx,
-                            lua_toboolean(L, val_idx) ? 1 : 0);
+    rc = sqlite3_bind_int64(stmt, param_idx, lua_toboolean(L, val_idx) ? 1 : 0);
   } else if (t == LUA_TNUMBER) {
     if (lua_isinteger(L, val_idx)) {
       rc = sqlite3_bind_int64(stmt, param_idx,
@@ -207,8 +206,8 @@ static int l_db_open(lua_State *L) {
   sqlite3_busy_timeout(db, busy_timeout_ms);
 
   char err[256];
-  if (enable_fk && !exec_pragma(db, "PRAGMA foreign_keys = ON;", err,
-                                sizeof(err))) {
+  if (enable_fk &&
+      !exec_pragma(db, "PRAGMA foreign_keys = ON;", err, sizeof(err))) {
     sqlite3_close(db);
     lua_pushnil(L);
     lua_pushstring(L, err);
@@ -217,7 +216,8 @@ static int l_db_open(lua_State *L) {
 
   /* Skip WAL on in-memory databases where journal_mode stays MEMORY. */
   if (enable_wal && strcmp(path, ":memory:") != 0 && path[0] != '\0') {
-    if (!exec_pragma(db, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
+    if (!exec_pragma(db,
+                     "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;",
                      err, sizeof(err))) {
       sqlite3_close(db);
       lua_pushnil(L);

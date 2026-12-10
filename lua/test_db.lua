@@ -96,10 +96,12 @@ do
   assert(c4 == true and ce4 == nil)
 
   -- PR runs + positional NULL binding + transaction rollback
-  local changes, rowid = assert(conn:execute(
-    "INSERT INTO pr_runs (repo, pr_number, head_sha, kind, comment_id, model) VALUES (?, ?, ?, ?, ?, ?)",
-    { "sentomk/anybind", 6, "sha-aaa2", "review", db.null, "anthropic/claude-sonnet-5.5" }
-  ))
+  local changes, rowid = assert(
+    conn:execute(
+      "INSERT INTO pr_runs (repo, pr_number, head_sha, kind, comment_id, model) VALUES (?, ?, ?, ?, ?, ?)",
+      { "sentomk/anybind", 6, "sha-aaa2", "review", db.null, "anthropic/claude-sonnet-5.5" }
+    )
+  )
   assert(changes == 1 and rowid >= 1)
 
   local run = assert(conn:query_one("SELECT * FROM pr_runs WHERE id = ?", { rowid }))

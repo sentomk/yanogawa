@@ -127,8 +127,8 @@ static bool install_seccomp_filter(char *err, size_t err_cap) {
       BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch));
   filter[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K,
                                              expected_arch, 1, 0);
-  filter[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K,
-                                             SECCOMP_RET_KILL_PROCESS);
+  filter[n++] =
+      (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
 
   /* 2. Load syscall number and reject blocked syscalls with EPERM. */
   filter[n++] = (struct sock_filter)BPF_STMT(
@@ -141,7 +141,8 @@ static bool install_seccomp_filter(char *err, size_t err_cap) {
   }
 
   /* 3. Allow remaining syscalls inside the already-isolated namespaces. */
-  filter[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+  filter[n++] =
+      (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
 
   struct sock_fprog prog;
   prog.len = (unsigned short)n;

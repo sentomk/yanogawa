@@ -11,8 +11,7 @@ local M = {}
 M.CI_FEEDBACK_MARKER = "<!-- yanogawa:ci-feedback -->"
 
 local function build_system_prompt(is_owner)
-  local tone = is_owner
-    and "Light ~30% dry Yanogawa voice reacting naturally to the breakage."
+  local tone = is_owner and "Light ~30% dry Yanogawa voice reacting naturally to the breakage."
     or "Polite, direct, no kaomoji or banter."
 
   return table.concat({
@@ -77,7 +76,10 @@ local function fetch_failure_context(gh, owner, repo, head_sha, failed_runs, ins
 
     entries[#entries + 1] = string.format(
       "### Job: %s (%s)\nURL: %s\n```\n%s\n```",
-      name, concl, url, log_text ~= "" and log_text or "(no log output)"
+      name,
+      concl,
+      url,
+      log_text ~= "" and log_text or "(no log output)"
     )
   end
 
@@ -145,7 +147,11 @@ function M.run(opts)
 
   local user_prompt = string.format(
     "PR #%d: %s\nHead SHA: %s\nFailed checks (%d):\n\n%s\n\nSummarize the failure cause and fix concisely.",
-    pr_number, tostring(pr.title or ""), head_sha:sub(1, 8), job_count, log_block
+    pr_number,
+    tostring(pr.title or ""),
+    head_sha:sub(1, 8),
+    job_count,
+    log_block
   )
 
   local chat_res, cerr = llm_client:chat({
@@ -171,9 +177,8 @@ function M.run(opts)
 
   local comment_id = nil
   if not dry_run then
-    local c_res, c_err = gh:upsert_persistent_comment(
-      owner, repo, pr_number, M.CI_FEEDBACK_MARKER, rendered, installation_id
-    )
+    local c_res, c_err =
+      gh:upsert_persistent_comment(owner, repo, pr_number, M.CI_FEEDBACK_MARKER, rendered, installation_id)
     if not c_res then
       if conn and run_id then
         conn:execute("UPDATE pr_runs SET status = 'failed', updated_at = unixepoch() WHERE id = ?", { run_id })

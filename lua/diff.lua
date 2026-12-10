@@ -292,10 +292,15 @@ function M.validate_comment(parsed, path, line, side)
 
   local line_map = norm_side == "RIGHT" and file.right_lines or file.left_lines
   if not line_map[ln] then
-    return false, string.format(
-      "line %d (side=%s) in '%s' is not in any diff hunk; valid %s ranges: %s",
-      ln, norm_side, path, norm_side, format_ranges(line_map)
-    )
+    return false,
+      string.format(
+        "line %d (side=%s) in '%s' is not in any diff hunk; valid %s ranges: %s",
+        ln,
+        norm_side,
+        path,
+        norm_side,
+        format_ranges(line_map)
+      )
   end
   return true
 end
@@ -343,7 +348,8 @@ function M.format_annotated(parsed, opts)
       local flen = #header
       for h = 1, #f.hunks do
         local hk = f.hunks[h]
-        local hhdr = string.format("@@ -%d,%d +%d,%d @@%s\n", hk.old_start, hk.old_count, hk.new_start, hk.new_count, hk.header)
+        local hhdr =
+          string.format("@@ -%d,%d +%d,%d @@%s\n", hk.old_start, hk.old_count, hk.new_start, hk.new_count, hk.header)
         fparts[#fparts + 1] = hhdr
         flen = flen + #hhdr
         for l = 1, #hk.lines do
@@ -374,8 +380,11 @@ function M.format_annotated(parsed, opts)
   end
 
   if #omitted > 0 then
-    push("... diff budget reached; omitted files (inspect with read_lines / rg if needed): "
-      .. table.concat(omitted, ", ") .. "\n")
+    push(
+      "... diff budget reached; omitted files (inspect with read_lines / rg if needed): "
+        .. table.concat(omitted, ", ")
+        .. "\n"
+    )
   end
 
   return table.concat(parts), omitted

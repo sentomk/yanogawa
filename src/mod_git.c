@@ -105,8 +105,8 @@ static bool remove_dir_fd(int dir_fd, int depth, char *err, size_t err_cap) {
     }
 
     if (S_ISDIR(st.st_mode)) {
-      int sub_fd =
-          openat(dir_fd, ent->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+      int sub_fd = openat(dir_fd, ent->d_name,
+                          O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
       if (sub_fd < 0) {
         if (errno == ENOENT) {
           continue;
@@ -210,11 +210,13 @@ static bool run_git_exec(const char *cwd, const char *const *argv,
   /* Snapshot allowlisted host env vars before fork so host secrets (API keys,
    * webhook secrets, UI tokens) are never inherited by git subprocesses. */
   static const char *const passthrough_keys[] = {
-      "TMPDIR",     "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO",
-      "HTTP_PROXY", "HTTPS_PROXY",   "NO_PROXY",     "http_proxy",
+      "TMPDIR",      "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO",
+      "HTTP_PROXY",  "HTTPS_PROXY",   "NO_PROXY",     "http_proxy",
       "https_proxy", "no_proxy",
   };
-  enum { PASSTHROUGH_COUNT = sizeof(passthrough_keys) / sizeof(passthrough_keys[0]) };
+  enum {
+    PASSTHROUGH_COUNT = sizeof(passthrough_keys) / sizeof(passthrough_keys[0])
+  };
   const char *saved_path = getenv("PATH");
   const char *saved_home = getenv("HOME");
   const char *saved_vals[PASSTHROUGH_COUNT];
@@ -274,9 +276,10 @@ static bool run_git_exec(const char *cwd, const char *const *argv,
     (void)setenv("GIT_CONFIG_GLOBAL", "/dev/null", 1);
 
     /* Enforce safe git defaults via GIT_CONFIG_* so untrusted PR repositories
-     * cannot execute hooks, fsmonitors, ext:// helpers, or checkout symlinks. */
+     * cannot execute hooks, fsmonitors, ext:// helpers, or checkout symlinks.
+     */
     static const char *const hard_keys[] = {
-        "core.hooksPath",  "core.fsmonitor",   "core.symlinks",
+        "core.hooksPath",     "core.fsmonitor",    "core.symlinks",
         "protocol.ext.allow", "submodule.recurse", "credential.helper",
     };
     static const char *const hard_vals[] = {
