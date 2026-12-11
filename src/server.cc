@@ -810,7 +810,7 @@ int run_server_impl(const YgServerOpts *opts) {
 
   ServerState st(opts->ui_token != nullptr ? opts->ui_token : "", salt);
   st.lua_dir = opts->lua_dir;
-  st.web_dir = opts->web_dir != nullptr ? opts->web_dir : "./web";
+  st.web_dir = opts->web_dir != nullptr ? opts->web_dir : "";
   st.webhook_secret = webhook_secret;
   st.allow_unsigned = opts->allow_unsigned;
   st.workers = workers;

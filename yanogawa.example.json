@@ -3,8 +3,6 @@
   "bot_login": "yanogawa[bot]",
   "listen_addr": "http://127.0.0.1:3000",
   "workers": 4,
-  "lua_dir": "./lua",
-  "web_dir": "./web",
   "db_path": "./yanogawa.sqlite3",
   "worktree_root": "/tmp/yanogawa-worktrees",
   "ui_token": "replace-with-random-token",

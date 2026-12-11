@@ -37,8 +37,6 @@ fn addTasks(b: *std.Build, parent: *std.Build.Step, check: bool) void {
     const biome_cmd = b.addSystemCommand(&.{ "biome", "format" });
     if (!check) biome_cmd.addArg("--write");
     biome_cmd.addArgs(&.{
-        "web/app.js",
-        "web/style.css",
         "yanogawa.example.json",
         "biome.json",
     });
