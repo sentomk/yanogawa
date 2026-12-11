@@ -77,7 +77,7 @@ static const char *find_config_flag(int argc, char **argv) {
 }
 
 static int run_serve_cmd(int argc, char **argv, const char *default_lua_dir,
-                         yyjson_val *cfg_root) {
+                         yyjson_val *cfg_root, const char *config_path) {
   const char *listen_addr = json_get_str(cfg_root, "listen_addr");
   const char *env_listen = getenv("YANOGAWA_LISTEN_ADDR");
   if (env_listen && env_listen[0] != '\0') {
@@ -146,6 +146,7 @@ static int run_serve_cmd(int argc, char **argv, const char *default_lua_dir,
       .web_dir = web_dir,
       .webhook_secret = secret,
       .ui_token = ui_token,
+      .config_path = cfg_root ? config_path : NULL,
       .workers = workers,
       .allow_unsigned = allow_unsigned,
   };
@@ -203,7 +204,7 @@ int main(int argc, char **argv) {
   }
 
   if (strcmp(argv[1], "serve") == 0) {
-    int rc = run_serve_cmd(argc, argv, lua_dir, cfg_root);
+    int rc = run_serve_cmd(argc, argv, lua_dir, cfg_root, config_path);
     yyjson_doc_free(cfg_doc);
     return rc;
   }

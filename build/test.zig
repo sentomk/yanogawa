@@ -113,6 +113,40 @@ pub fn register(b: *std.Build, opts: Options) void {
     const run_server_auth = b.addRunArtifact(server_auth_exe);
     test_step.dependOn(&run_server_auth.step);
 
+    const server_config_mod = b.createModule(.{
+        .root_source_file = null,
+        .target = opts.target,
+        .optimize = opts.optimize,
+        .link_libc = true,
+        .link_libcpp = true,
+        .stack_protector = opts.stack_protector,
+        .sanitize_c = if (opts.sanitize) .full else null,
+    });
+    server_config_mod.addIncludePath(b.path("src"));
+    server_config_mod.addIncludePath(b.path("third_party/yyjson"));
+    server_config_mod.addIncludePath(b.path("third_party/mbedtls/include"));
+    server_config_mod.addCSourceFiles(.{
+        .root = b.path("third_party/mbedtls/library"),
+        .files = &.{"platform_util.c"},
+        .flags = &.{ "-std=c99", "-Wno-deprecated-declarations" },
+    });
+    server_config_mod.addCSourceFiles(.{
+        .root = b.path("third_party/yyjson"),
+        .files = &.{"yyjson.c"},
+        .flags = &.{"-std=c99"},
+    });
+    server_config_mod.addCSourceFiles(.{
+        .root = b.path("tests"),
+        .files = &.{"server_config_test.cpp"},
+        .flags = opts.cpp_flags,
+    });
+    const server_config_exe = b.addExecutable(.{
+        .name = "server_config_test",
+        .root_module = server_config_mod,
+    });
+    const run_server_config = b.addRunArtifact(server_config_exe);
+    test_step.dependOn(&run_server_config.step);
+
     for (offline_lua_tests) |script| {
         const run_lua = b.addRunArtifact(opts.exe);
         run_lua.addArgs(&.{ "--file", script });

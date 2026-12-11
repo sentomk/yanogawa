@@ -350,6 +350,20 @@ public:
 
   void revoke_all() noexcept { ++generation_; }
 
+  // Swap in a new console token (SIGHUP reload). Returns true if changed.
+  // A change also bumps the generation, so cookies signed under the old token
+  // stay dead even if the operator later reverts to it. Old bytes are wiped.
+  bool rotate_token(std::string token) noexcept {
+    if (ct_str_eq(token, token_)) {
+      mbedtls_platform_zeroize(token.data(), token.size());
+      return false;
+    }
+    token_.swap(token);
+    ++generation_;
+    mbedtls_platform_zeroize(token.data(), token.size());
+    return true;
+  }
+
   std::optional<std::string> issue(std::int64_t now_unix) const {
     if (token_.empty()) {
       return std::nullopt;

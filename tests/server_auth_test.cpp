@@ -151,6 +151,39 @@ void test_session_manager() {
   CHECK(sm.verify_cookie(*cookie2, 10002));
 }
 
+void test_session_rotate_token() {
+  const std::array<std::uint8_t, 16> salt = {1, 2,  3,  4,  5,  6,  7,  8,
+                                             9, 10, 11, 12, 13, 14, 15, 16};
+  SessionManager sm("token-a", salt, 3600);
+  auto cookie = sm.issue(10000);
+  CHECK(cookie.has_value());
+  const auto gen0 = sm.generation();
+
+  // Same token: no-op, existing sessions survive.
+  CHECK(!sm.rotate_token("token-a"));
+  CHECK(sm.generation() == gen0);
+  CHECK(sm.verify_cookie(*cookie, 10001));
+
+  // New token: old bearer + old cookies rejected, new token works.
+  CHECK(sm.rotate_token("token-b"));
+  CHECK(sm.generation() == gen0 + 1);
+  CHECK(!sm.verify_bearer_token("token-a"));
+  CHECK(sm.verify_bearer_token("token-b"));
+  CHECK(!sm.verify_cookie(*cookie, 10001));
+  auto fresh = sm.issue(10002);
+  CHECK(fresh.has_value());
+  CHECK(sm.verify_cookie(*fresh, 10003));
+
+  // Reverting to the old token does not resurrect old cookies.
+  CHECK(sm.rotate_token("token-a"));
+  CHECK(!sm.verify_cookie(*cookie, 10001));
+  CHECK(!sm.verify_cookie(*fresh, 10003)); // issued under token-b
+
+  // Empty token disables console auth.
+  CHECK(sm.rotate_token(""));
+  CHECK(!sm.enabled());
+}
+
 } // namespace
 
 int main() {
@@ -158,6 +191,7 @@ int main() {
   test_bounded_queue();
   test_login_rate_limiter();
   test_session_manager();
+  test_session_rotate_token();
   std::puts("server auth C++23 tests ok");
   return 0;
 }

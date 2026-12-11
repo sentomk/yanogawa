@@ -16,22 +16,14 @@
 
 #include <cstdio>
 
-#if defined(_WIN32)
-
-extern "C" int yg_server_run(const YgServerOpts *opts) {
-  (void)opts;
-  std::fprintf(stderr,
-               "yanogawa: webhook server is not implemented on Windows yet\n");
-  return 1;
-}
-
-#else
-
+#if !defined(_WIN32)
 #include "lua_env.h"
 #include "server_auth.hpp"
+#include "server_config.hpp"
 #include "util/raii.hpp"
 
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <csignal>
 #include <cstddef>
@@ -48,12 +40,22 @@ extern "C" int yg_server_run(const YgServerOpts *opts) {
 #include <thread>
 #include <vector>
 
+#include "mbedtls/md.h"
+#include "mongoose.h"
+
 extern "C" {
 #include "lauxlib.h"
 }
+#endif
 
-#include "mbedtls/md.h"
-#include "mongoose.h"
+#if defined(_WIN32)
+extern "C" int yg_server_run(const YgServerOpts *opts) {
+  (void)opts;
+  std::fprintf(stderr,
+               "yanogawa: webhook server is not implemented on Windows yet\n");
+  return 1;
+}
+#else
 
 namespace {
 
@@ -61,10 +63,12 @@ namespace yg = yanogawa;
 using yg::make_scope_exit;
 using yg::UniqueDir;
 using yg::server::BoundedQueue;
+using yg::server::ct_str_eq;
 using yg::server::extract_cookie_value;
 using yg::server::fill_random_bytes;
 using yg::server::http_reason_phrase;
 using yg::server::is_safe_header_token;
+using yg::server::load_runtime_config;
 using yg::server::LoginRateLimiter;
 using yg::server::QueueStats;
 using yg::server::SessionManager;
@@ -75,10 +79,16 @@ constexpr int kDefaultWorkers = 4;
 constexpr int kMaxWorkers = 16;
 
 volatile std::sig_atomic_t g_stop_requested = 0;
+volatile std::sig_atomic_t g_reload_requested = 0;
 
 void handle_stop_signal(int sig) {
   (void)sig;
   g_stop_requested = 1;
+}
+
+void handle_reload_signal(int sig) {
+  (void)sig;
+  g_reload_requested = 1;
 }
 
 void server_log(const char *level, std::string_view msg) {
@@ -212,11 +222,18 @@ struct ServerState {
   BoundedQueue<WebhookJob> queue{kMaxQueue};
   std::string lua_dir;
   std::string web_dir;
+  std::string config_path;
+  // Only the Mongoose thread reads webhook_secret / sessions / ui_lua, and the
+  // SIGHUP reload also runs on that thread, so swapping them needs no lock.
   std::string webhook_secret;
   SessionManager sessions;
   LoginRateLimiter login_limiter;
   bool allow_unsigned = false;
   int workers = kDefaultWorkers;
+
+  // Bumped on every successful reload; workers rebuild their Lua VM on change
+  // so module-level caches built from the old config are dropped.
+  std::atomic<std::uint64_t> config_gen{1};
 
   // Dedicated Lua state used by the HTTP thread for fast UI API requests.
   lua_State *ui_lua = nullptr;
@@ -226,6 +243,7 @@ struct ServerState {
       : sessions(std::move(ui_token), salt) {}
 
   ~ServerState() noexcept {
+    mbedtls_platform_zeroize(webhook_secret.data(), webhook_secret.size());
     if (ui_lua != nullptr) {
       yg_lua_close(ui_lua);
       ui_lua = nullptr;
@@ -313,26 +331,34 @@ void worker_main(ServerState *st, int wid) {
     }
   });
   LuaDirStamp loaded_stamp{};
+  std::uint64_t loaded_gen = 0;
 
   while (auto job = st->queue.pop()) {
     auto finish_guard = make_scope_exit([st]() { st->queue.finish_one(); });
 
     const LuaDirStamp cur_stamp = scan_lua_dir(st->lua_dir);
-    if (L == nullptr || cur_stamp != loaded_stamp) {
+    const std::uint64_t cur_gen =
+        st->config_gen.load(std::memory_order_acquire);
+    if (L == nullptr || cur_stamp != loaded_stamp || cur_gen != loaded_gen) {
       const bool was_reload = (L != nullptr);
+      const bool scripts_changed = (cur_stamp != loaded_stamp);
       if (L != nullptr) {
         yg_lua_close(L);
       }
       L = yg_lua_new(st->lua_dir.c_str());
       loaded_stamp = cur_stamp;
+      loaded_gen = cur_gen;
       if (L == nullptr) {
         server_log("ERROR", "worker " + std::to_string(wid) +
                                 " failed to create Lua state");
         continue;
       }
       if (was_reload) {
+        const std::string why = scripts_changed
+                                    ? "scripts changed in " + st->lua_dir
+                                    : "config gen " + std::to_string(cur_gen);
         server_log("INFO", "worker " + std::to_string(wid) +
-                               " hot-reloaded Lua scripts from " + st->lua_dir);
+                               " rebuilt Lua state (" + why + ")");
       }
     }
 
@@ -668,11 +694,13 @@ void http_server_ev(struct mg_connection *c, int ev, void *ev_data) {
       return;
     }
     const QueueStats qstats = st->queue.stats();
-    mg_http_reply(
-        c, 200, "Content-Type: application/json\r\n",
-        "{\"ok\":true,\"workers\":%d,\"queued\":%lu,\"inflight\":%lu}\n",
-        st->workers, static_cast<unsigned long>(qstats.queued),
-        static_cast<unsigned long>(qstats.inflight));
+    mg_http_reply(c, 200, "Content-Type: application/json\r\n",
+                  "{\"ok\":true,\"workers\":%d,\"queued\":%lu,"
+                  "\"inflight\":%lu,\"config_gen\":%llu}\n",
+                  st->workers, static_cast<unsigned long>(qstats.queued),
+                  static_cast<unsigned long>(qstats.inflight),
+                  static_cast<unsigned long long>(
+                      st->config_gen.load(std::memory_order_relaxed)));
     return;
   }
 
@@ -769,6 +797,52 @@ void http_server_ev(struct mg_connection *c, int ev, void *ev_data) {
                 static_cast<int>(deliv_hdr->len), deliv_hdr->buf);
 }
 
+// SIGHUP: re-read yanogawa.json and swap the HTTP-thread secrets in place.
+// Runs on the Mongoose thread between polls, so no request sees a half-applied
+// config. Any failure keeps the previous config untouched.
+void reload_config(ServerState &st) {
+  if (st.config_path.empty()) {
+    server_log("WARN", "SIGHUP ignored: server was started without a config "
+                       "file (--config / YANOGAWA_CONFIG)");
+    return;
+  }
+
+  auto cfg = load_runtime_config(st.config_path.c_str());
+  if (!cfg) {
+    server_log("ERROR",
+               "config reload failed; keeping previous config: " + cfg.error());
+    return;
+  }
+  if (cfg->webhook_secret.empty() && !st.allow_unsigned) {
+    server_log("ERROR", "config reload rejected: github.webhook_secret is "
+                        "empty; keeping previous config");
+    return;
+  }
+
+  // swap() hands the old secret to cfg, whose destructor wipes it.
+  const bool secret_changed =
+      !ct_str_eq(cfg->webhook_secret, st.webhook_secret);
+  if (secret_changed) {
+    st.webhook_secret.swap(cfg->webhook_secret);
+  }
+  const bool token_changed = st.sessions.rotate_token(std::move(cfg->ui_token));
+
+  // Drop the UI Lua VM now; ensure_ui_lua() rebuilds it on the next request.
+  if (st.ui_lua != nullptr) {
+    yg_lua_close(st.ui_lua);
+    st.ui_lua = nullptr;
+  }
+  const std::uint64_t gen =
+      st.config_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
+
+  server_log("INFO",
+             "config reloaded from " + st.config_path +
+                 " (gen=" + std::to_string(gen) + " webhook_secret=" +
+                 (secret_changed ? "changed" : "unchanged") + " ui_token=" +
+                 (token_changed ? "rotated, sessions revoked" : "unchanged") +
+                 "); listen_addr/workers/web_dir need a restart");
+}
+
 int run_server_impl(const YgServerOpts *opts) {
   if (opts == nullptr || opts->listen_addr == nullptr ||
       opts->lua_dir == nullptr) {
@@ -797,12 +871,15 @@ int run_server_impl(const YgServerOpts *opts) {
   }
 
   g_stop_requested = 0;
+  g_reload_requested = 0;
   (void)std::signal(SIGPIPE, SIG_IGN);
   struct sigaction sa;
   std::memset(&sa, 0, sizeof(sa));
   sa.sa_handler = handle_stop_signal;
   (void)sigaction(SIGINT, &sa, nullptr);
   (void)sigaction(SIGTERM, &sa, nullptr);
+  sa.sa_handler = handle_reload_signal;
+  (void)sigaction(SIGHUP, &sa, nullptr);
 
   const char *debug_env = std::getenv("YG_HTTP_DEBUG");
   mg_log_set((debug_env != nullptr && debug_env[0] == '1') ? MG_LL_DEBUG
@@ -811,6 +888,7 @@ int run_server_impl(const YgServerOpts *opts) {
   ServerState st(opts->ui_token != nullptr ? opts->ui_token : "", salt);
   st.lua_dir = opts->lua_dir;
   st.web_dir = opts->web_dir != nullptr ? opts->web_dir : "";
+  st.config_path = opts->config_path != nullptr ? opts->config_path : "";
   st.webhook_secret = webhook_secret;
   st.allow_unsigned = opts->allow_unsigned;
   st.workers = workers;
@@ -840,6 +918,10 @@ int run_server_impl(const YgServerOpts *opts) {
 
   while (!g_stop_requested) {
     mg_mgr_poll(&mgr, 100);
+    if (g_reload_requested) {
+      g_reload_requested = 0;
+      reload_config(st);
+    }
   }
 
   server_log("INFO", "shutdown signal received; draining worker queue");

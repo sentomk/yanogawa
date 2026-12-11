@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=/home/sentomk/yanogawa
 ExecStart=/home/sentomk/yanogawa/yanogawa serve --config /home/sentomk/yanogawa/yanogawa.json
+ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3
 MemoryMax=512M
