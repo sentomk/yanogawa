@@ -16,8 +16,53 @@
 #include "mbedtls/error.h"
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
+#include "mbedtls/platform_util.h"
 #include "mbedtls/sha256.h"
 #include "psa/crypto.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+
+static INIT_ONCE g_psa_once = INIT_ONCE_STATIC_INIT;
+static psa_status_t g_psa_status = PSA_ERROR_BAD_STATE;
+
+static BOOL CALLBACK init_psa_crypto_cb(PINIT_ONCE once, PVOID param,
+                                        PVOID *ctx) {
+  (void)once;
+  (void)param;
+  (void)ctx;
+  g_psa_status = psa_crypto_init();
+  return TRUE;
+}
+
+static bool ensure_psa_crypto_init(void) {
+  (void)InitOnceExecuteOnce(&g_psa_once, init_psa_crypto_cb, NULL, NULL);
+  return g_psa_status == PSA_SUCCESS;
+}
+#else
+#include <pthread.h>
+
+static pthread_once_t g_psa_once = PTHREAD_ONCE_INIT;
+static psa_status_t g_psa_status = PSA_ERROR_BAD_STATE;
+
+static void init_psa_crypto_once(void) { g_psa_status = psa_crypto_init(); }
+
+static bool ensure_psa_crypto_init(void) {
+  if (pthread_once(&g_psa_once, init_psa_crypto_once) != 0) {
+    return false;
+  }
+  return g_psa_status == PSA_SUCCESS;
+}
+#endif
+
+static void free_zeroed(void *ptr, size_t len) {
+  if (ptr != NULL) {
+    if (len > 0) {
+      mbedtls_platform_zeroize(ptr, len);
+    }
+    free(ptr);
+  }
+}
 
 static void bytes_to_hex(const unsigned char *in, size_t len, char *out) {
   static const char hex[] = "0123456789abcdef";
@@ -87,7 +132,10 @@ static int sign_rs256_raw(const char *pem, size_t pem_len,
                           const unsigned char *msg, size_t msg_len,
                           unsigned char *sig_out, size_t sig_cap,
                           size_t *sig_len_out, char *err, size_t err_cap) {
-  (void)psa_crypto_init();
+  if (!ensure_psa_crypto_init()) {
+    snprintf(err, err_cap, "psa_crypto_init failed");
+    return -1;
+  }
 
   mbedtls_pk_context pk;
   mbedtls_entropy_context entropy;
@@ -95,6 +143,9 @@ static int sign_rs256_raw(const char *pem, size_t pem_len,
   mbedtls_pk_init(&pk);
   mbedtls_entropy_init(&entropy);
   mbedtls_ctr_drbg_init(&drbg);
+
+  unsigned char hash[32];
+  memset(hash, 0, sizeof(hash));
 
   const char *pers = "yanogawa-rs256";
   int rc = mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy,
@@ -116,7 +167,6 @@ static int sign_rs256_raw(const char *pem, size_t pem_len,
     goto cleanup;
   }
 
-  unsigned char hash[32];
   rc = mbedtls_sha256(msg, msg_len, hash, 0);
   if (rc != 0) {
     snprintf(err, err_cap, "sha256 failed");
@@ -133,6 +183,7 @@ static int sign_rs256_raw(const char *pem, size_t pem_len,
   }
 
 cleanup:
+  mbedtls_platform_zeroize(hash, sizeof(hash));
   mbedtls_pk_free(&pk);
   mbedtls_ctr_drbg_free(&drbg);
   mbedtls_entropy_free(&entropy);
@@ -179,7 +230,9 @@ static int l_hmac_sha256_hex(lua_State *L) {
   }
   char hex[65];
   bytes_to_hex(mac, sizeof(mac), hex);
+  mbedtls_platform_zeroize(mac, sizeof(mac));
   lua_pushlstring(L, hex, 64);
+  mbedtls_platform_zeroize(hex, sizeof(hex));
   return 1;
 }
 
@@ -233,6 +286,9 @@ static int l_verify_github_sig(lua_State *L) {
 
   bool match = ct_equal((const unsigned char *)expected, 64,
                         (const unsigned char *)provided, 64);
+  mbedtls_platform_zeroize(mac, sizeof(mac));
+  mbedtls_platform_zeroize(expected, sizeof(expected));
+  mbedtls_platform_zeroize(provided, sizeof(provided));
   lua_pushboolean(L, match ? 1 : 0);
   return 1;
 }
@@ -248,7 +304,7 @@ static int l_base64_encode(lua_State *L) {
     return 2;
   }
   lua_pushlstring(L, out, out_len);
-  free(out);
+  free_zeroed(out, out_len);
   return 1;
 }
 
@@ -263,7 +319,7 @@ static int l_base64url_encode(lua_State *L) {
     return 2;
   }
   lua_pushlstring(L, out, out_len);
-  free(out);
+  free_zeroed(out, out_len);
   return 1;
 }
 
@@ -280,12 +336,14 @@ static int l_sign_rs256(lua_State *L) {
 
   if (sign_rs256_raw(pem, pem_len, (const unsigned char *)msg, msg_len, sig,
                      sizeof(sig), &sig_len, err, sizeof(err)) != 0) {
+    mbedtls_platform_zeroize(sig, sizeof(sig));
     lua_pushnil(L);
     lua_pushstring(L, err[0] ? err : "RS256 sign failed");
     return 2;
   }
 
   lua_pushlstring(L, (const char *)sig, sig_len);
+  mbedtls_platform_zeroize(sig, sizeof(sig));
   return 1;
 }
 
@@ -297,7 +355,11 @@ static int l_verify_rs256(lua_State *L) {
   const char *msg = luaL_checklstring(L, 2, &msg_len);
   const char *sig = luaL_checklstring(L, 3, &sig_len);
 
-  (void)psa_crypto_init();
+  if (!ensure_psa_crypto_init()) {
+    lua_pushnil(L);
+    lua_pushliteral(L, "psa_crypto_init failed");
+    return 2;
+  }
 
   mbedtls_pk_context pk;
   mbedtls_pk_init(&pk);
@@ -409,30 +471,33 @@ static int l_github_app_jwt(lua_State *L) {
       sign_rs256_raw(pem, pem_len, (const unsigned char *)signing_input,
                      signing_len, sig, sizeof(sig), &sig_len, err, sizeof(err));
   if (rc != 0) {
-    free(signing_input);
-    free(h_b64);
-    free(p_b64);
+    mbedtls_platform_zeroize(sig, sizeof(sig));
+    free_zeroed(signing_input, signing_len);
+    free_zeroed(h_b64, h_len);
+    free_zeroed(p_b64, p_len);
     lua_pushnil(L);
     lua_pushstring(L, err[0] ? err : "JWT signing failed");
     return 2;
   }
 
   if (!encode_b64(sig, sig_len, true, &s_b64, &s_len)) {
-    free(signing_input);
-    free(h_b64);
-    free(p_b64);
+    mbedtls_platform_zeroize(sig, sizeof(sig));
+    free_zeroed(signing_input, signing_len);
+    free_zeroed(h_b64, h_len);
+    free_zeroed(p_b64, p_len);
     lua_pushnil(L);
     lua_pushliteral(L, "signature base64url encode failed");
     return 2;
   }
+  mbedtls_platform_zeroize(sig, sizeof(sig));
 
   size_t jwt_len = signing_len + 1 + s_len;
   char *jwt = malloc(jwt_len + 1);
   if (!jwt) {
-    free(s_b64);
-    free(signing_input);
-    free(h_b64);
-    free(p_b64);
+    free_zeroed(s_b64, s_len);
+    free_zeroed(signing_input, signing_len);
+    free_zeroed(h_b64, h_len);
+    free_zeroed(p_b64, p_len);
     lua_pushnil(L);
     lua_pushliteral(L, "out of memory");
     return 2;
@@ -443,11 +508,11 @@ static int l_github_app_jwt(lua_State *L) {
   jwt[jwt_len] = '\0';
 
   lua_pushlstring(L, jwt, jwt_len);
-  free(jwt);
-  free(s_b64);
-  free(signing_input);
-  free(h_b64);
-  free(p_b64);
+  free_zeroed(jwt, jwt_len);
+  free_zeroed(s_b64, s_len);
+  free_zeroed(signing_input, signing_len);
+  free_zeroed(h_b64, h_len);
+  free_zeroed(p_b64, p_len);
   return 1;
 }
 

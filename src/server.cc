@@ -136,7 +136,9 @@ bool verify_webhook_sig(std::string_view secret, std::string_view body,
     diff |= static_cast<unsigned char>(e0 ^ p0);
     diff |= static_cast<unsigned char>(e1 ^ p1);
   }
-  return diff == 0;
+  const bool ok = (diff == 0);
+  mbedtls_platform_zeroize(mac, sizeof(mac));
+  return ok;
 }
 
 // Recursive *.lua mtime stamp for zero-restart per-worker hot reload.
@@ -225,7 +227,7 @@ struct ServerState {
 
   ~ServerState() noexcept {
     if (ui_lua != nullptr) {
-      lua_close(ui_lua);
+      yg_lua_close(ui_lua);
       ui_lua = nullptr;
     }
   }
@@ -306,7 +308,7 @@ void worker_main(ServerState *st, int wid) {
   lua_State *L = nullptr;
   auto close_lua = make_scope_exit([&L]() {
     if (L != nullptr) {
-      lua_close(L);
+      yg_lua_close(L);
       L = nullptr;
     }
   });
@@ -319,7 +321,7 @@ void worker_main(ServerState *st, int wid) {
     if (L == nullptr || cur_stamp != loaded_stamp) {
       const bool was_reload = (L != nullptr);
       if (L != nullptr) {
-        lua_close(L);
+        yg_lua_close(L);
       }
       L = yg_lua_new(st->lua_dir.c_str());
       loaded_stamp = cur_stamp;
@@ -449,7 +451,7 @@ bool ensure_ui_lua(ServerState &st) {
   const LuaDirStamp cur = scan_lua_dir(st.lua_dir);
   if (st.ui_lua == nullptr || cur != st.ui_lua_stamp) {
     if (st.ui_lua != nullptr) {
-      lua_close(st.ui_lua);
+      yg_lua_close(st.ui_lua);
     }
     st.ui_lua = yg_lua_new(st.lua_dir.c_str());
     st.ui_lua_stamp = cur;

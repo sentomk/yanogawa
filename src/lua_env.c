@@ -1,6 +1,9 @@
 #include "lua_env.h"
 
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "lauxlib.h"
@@ -60,11 +63,87 @@ static void lock_down_globals(lua_State *L, const char *lua_dir) {
   lua_pop(L, 1); /* package */
 }
 
-lua_State *yg_lua_new(const char *lua_dir) {
-  lua_State *L = luaL_newstate();
-  if (!L) {
+typedef struct {
+  size_t used;
+  size_t limit;
+} YgLuaMemBudget;
+
+static void *capped_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
+  YgLuaMemBudget *budget = (YgLuaMemBudget *)ud;
+  /* When ptr == NULL, Lua passes an object type tag in osize, not byte size. */
+  size_t old_bytes = (ptr == NULL) ? 0u : osize;
+
+  if (nsize == 0) {
+    if (ptr != NULL) {
+      free(ptr);
+      if (budget) {
+        budget->used =
+            (budget->used >= old_bytes) ? (budget->used - old_bytes) : 0u;
+      }
+    }
     return NULL;
   }
+
+  if (budget && budget->limit > 0 && nsize > old_bytes) {
+    size_t delta = nsize - old_bytes;
+    if (delta > budget->limit || budget->used > budget->limit - delta) {
+      return NULL;
+    }
+  }
+
+  void *np = realloc(ptr, nsize);
+  if (np == NULL) {
+    return NULL;
+  }
+
+  if (budget) {
+    if (nsize >= old_bytes) {
+      budget->used += (nsize - old_bytes);
+    } else {
+      size_t shrunk = old_bytes - nsize;
+      budget->used = (budget->used >= shrunk) ? (budget->used - shrunk) : 0u;
+    }
+  }
+  return np;
+}
+
+static int lua_panic_handler(lua_State *L) {
+  const char *msg = (lua_type(L, -1) == LUA_TSTRING)
+                        ? lua_tostring(L, -1)
+                        : "error object is not a string";
+  fprintf(stderr, "PANIC: unprotected error in call to Lua API (%s)\n", msg);
+  fflush(stderr);
+  return 0;
+}
+
+static size_t resolve_default_mem_limit(void) {
+  const char *env = getenv("YANOGAWA_LUA_MEM_LIMIT_BYTES");
+  if (env && env[0] != '\0') {
+    errno = 0;
+    char *endp = NULL;
+    unsigned long long v = strtoull(env, &endp, 10);
+    if (errno == 0 && endp != env && *endp == '\0' && v >= 256u * 1024u &&
+        v <= (unsigned long long)SIZE_MAX) {
+      return (size_t)v;
+    }
+  }
+  return YG_LUA_DEFAULT_MEM_LIMIT;
+}
+
+lua_State *yg_lua_new_with_limit(const char *lua_dir, size_t max_bytes) {
+  YgLuaMemBudget *budget = calloc(1, sizeof(YgLuaMemBudget));
+  if (!budget) {
+    return NULL;
+  }
+  budget->used = 0;
+  budget->limit = max_bytes;
+
+  lua_State *L = lua_newstate(capped_alloc, budget, luaL_makeseed(NULL));
+  if (!L) {
+    free(budget);
+    return NULL;
+  }
+  lua_atpanic(L, lua_panic_handler);
 
   static const luaL_Reg safe_libs[] = {
       {LUA_GNAME, luaopen_base},          {LUA_LOADLIBNAME, luaopen_package},
@@ -97,6 +176,44 @@ lua_State *yg_lua_new(const char *lua_dir) {
   lua_pop(L, 1);
 
   return L;
+}
+
+lua_State *yg_lua_new(const char *lua_dir) {
+  return yg_lua_new_with_limit(lua_dir, resolve_default_mem_limit());
+}
+
+void yg_lua_close(lua_State *L) {
+  if (!L) {
+    return;
+  }
+  void *ud = NULL;
+  lua_Alloc allocf = lua_getallocf(L, &ud);
+  lua_close(L);
+  if (allocf == capped_alloc && ud != NULL) {
+    free(ud);
+  }
+}
+
+size_t yg_lua_mem_used(lua_State *L) {
+  if (!L) {
+    return 0;
+  }
+  void *ud = NULL;
+  if (lua_getallocf(L, &ud) == capped_alloc && ud != NULL) {
+    return ((const YgLuaMemBudget *)ud)->used;
+  }
+  return 0;
+}
+
+size_t yg_lua_mem_limit(lua_State *L) {
+  if (!L) {
+    return 0;
+  }
+  void *ud = NULL;
+  if (lua_getallocf(L, &ud) == capped_alloc && ud != NULL) {
+    return ((const YgLuaMemBudget *)ud)->limit;
+  }
+  return 0;
 }
 
 void yg_lua_set_args(lua_State *L, int argc, char **argv) {

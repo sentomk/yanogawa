@@ -219,7 +219,7 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "--eval") == 0) {
     if (argc < 3) {
       print_usage(argv[0]);
-      lua_close(L);
+      yg_lua_close(L);
       yyjson_doc_free(cfg_doc);
       return 2;
     }
@@ -228,7 +228,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(argv[1], "--file") == 0) {
     if (argc < 3) {
       print_usage(argv[0]);
-      lua_close(L);
+      yg_lua_close(L);
       yyjson_doc_free(cfg_doc);
       return 2;
     }
@@ -240,14 +240,14 @@ int main(int argc, char **argv) {
     int n = snprintf(cli_path, sizeof(cli_path), "%s/cli.lua", lua_dir);
     if (n <= 0 || (size_t)n >= sizeof(cli_path)) {
       fprintf(stderr, "yanogawa: YANOGAWA_LUA_DIR path too long\n");
-      lua_close(L);
+      yg_lua_close(L);
       yyjson_doc_free(cfg_doc);
       return 1;
     }
     rc = yg_lua_eval_file(L, cli_path);
   }
 
-  lua_close(L);
+  yg_lua_close(L);
   yyjson_doc_free(cfg_doc);
   return rc;
 }

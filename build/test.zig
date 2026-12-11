@@ -119,6 +119,11 @@ pub fn register(b: *std.Build, opts: Options) void {
         test_step.dependOn(&run_lua.step);
     }
 
+    const run_mem_limit = b.addRunArtifact(opts.exe);
+    run_mem_limit.addArgs(&.{ "--file", "lua/test_mem_limit.lua" });
+    run_mem_limit.setEnvironmentVariable("YANOGAWA_LUA_MEM_LIMIT_BYTES", "2097152");
+    test_step.dependOn(&run_mem_limit.step);
+
     const live_step = b.step("test-live", "Run live-network Lua tests (requires internet access)");
     for (live_lua_tests) |script| {
         const run_lua = b.addRunArtifact(opts.exe);
