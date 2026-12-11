@@ -124,6 +124,15 @@ pub fn register(b: *std.Build, opts: Options) void {
     run_mem_limit.setEnvironmentVariable("YANOGAWA_LUA_MEM_LIMIT_BYTES", "2097152");
     test_step.dependOn(&run_mem_limit.step);
 
+    // Verify single-binary embedded Lua fallback works with no lua/ dir on disk.
+    const run_embedded = b.addRunArtifact(opts.exe);
+    run_embedded.addArgs(&.{
+        "--eval",
+        "for _, m in ipairs({'config','db.schema','diff','gates','github','llm','prompts.yanogawa','ui_api','webhook','worktree','agent.review','agent.memory','agent.ci_feedback'}) do assert(type(require(m)) == 'table', m) end print('embedded lua modules ok')",
+    });
+    run_embedded.setEnvironmentVariable("YANOGAWA_LUA_DIR", "/nonexistent-yanogawa-lua-dir");
+    test_step.dependOn(&run_embedded.step);
+
     const live_step = b.step("test-live", "Run live-network Lua tests (requires internet access)");
     for (live_lua_tests) |script| {
         const run_lua = b.addRunArtifact(opts.exe);

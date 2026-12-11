@@ -1,4 +1,5 @@
 const std = @import("std");
+const embed = @import("build/embed.zig");
 const format = @import("build/format.zig");
 const tests = @import("build/test.zig");
 
@@ -6,6 +7,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const sanitize = b.option(bool, "sanitize", "Enable UBSan for C/C++ builds") orelse false;
+    const strip = b.option(bool, "strip", "Strip debug symbols from the built binary") orelse false;
 
     const os_tag = target.result.os.tag;
     const harden_linux = os_tag == .linux and optimize != .debug;
@@ -16,6 +18,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
         .link_libcpp = true,
+        .strip = strip,
         .stack_protector = if (harden_linux) true else null,
         .sanitize_c = if (sanitize) .full else null,
     });
@@ -37,6 +40,8 @@ pub fn build(b: *std.Build) void {
     mod.addIncludePath(b.path("third_party/mongoose"));
     mod.addIncludePath(b.path("third_party/mbedtls/include"));
     mod.addIncludePath(b.path("third_party/mbedtls/library"));
+
+    embed.register(b, mod);
 
     mod.addCMacro("MG_TLS", "MG_TLS_MBED");
     if (os_tag != .windows) {

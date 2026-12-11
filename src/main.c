@@ -94,7 +94,7 @@ static int run_serve_cmd(int argc, char **argv, const char *default_lua_dir,
     web_dir = env_web;
   }
   if (!web_dir || web_dir[0] == '\0') {
-    web_dir = "./web";
+    web_dir = "";
   }
 
   int workers = json_get_int(cfg_root, "workers", 4);
@@ -244,7 +244,11 @@ int main(int argc, char **argv) {
       yyjson_doc_free(cfg_doc);
       return 1;
     }
-    rc = yg_lua_eval_file(L, cli_path);
+    if (file_exists(cli_path)) {
+      rc = yg_lua_eval_file(L, cli_path);
+    } else {
+      rc = yg_lua_eval_string(L, "require('cli')", "=(cli)");
+    }
   }
 
   yg_lua_close(L);

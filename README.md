@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/logo.png" alt="Yanogawa" width="128" />
+  <img src="assets/logo.png" alt="Yanogawa" width="128" />
 </p>
 
 <h1 align="center">Yanogawa</h1>
@@ -17,8 +17,8 @@ zig build
 # Release build
 zig build -Doptimize=ReleaseSafe
 
-# Cross-compile static Linux binary
-zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe
+# Cross-compile stripped static Linux binary (single-file deployment)
+zig build -Dtarget=x86_64-linux-musl -Doptimize=ReleaseSafe -Dstrip=true
 ```
 
 Format & test:
@@ -39,7 +39,7 @@ cp yanogawa.example.json yanogawa.json
 
 Fill in `github` (`app_id`, `webhook_secret`, `private_key_path`, `default_installation_id`), `openrouter.api_key`, and `ui_token`.
 
-2. Upload `zig-out/bin/yanogawa`, `lua/`, `web/`, `yanogawa.json`, and the GitHub App `.pem` key to the target directory (e.g. `~/yanogawa`).
+2. Upload `zig-out/bin/yanogawa`, `yanogawa.json`, and the GitHub App `.pem` key to the target directory (e.g. `~/yanogawa`). All production Lua scripts are embedded in the binary; placing a `lua/` directory on disk overrides them with live hot reload. Optional static console assets are served directly by Nginx from `/var/www/yanogawa`.
 
 3. Run directly or install the systemd user unit and Nginx reverse proxy from `deploy/`:
 

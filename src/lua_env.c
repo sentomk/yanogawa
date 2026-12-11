@@ -16,6 +16,29 @@
 #include "mod_sandbox.h"
 #include "mod_sys.h"
 
+#if defined(YG_HAS_EMBEDDED_LUA)
+#include "embedded_lua.h"
+
+static int embedded_lua_searcher(lua_State *L) {
+  const char *name = luaL_checkstring(L, 1);
+  for (size_t i = 0; i < YG_EMBEDDED_LUA_COUNT; i++) {
+    if (strcmp(yg_embedded_lua_mods[i].name, name) == 0) {
+      int rc = luaL_loadbuffer(L, (const char *)yg_embedded_lua_mods[i].data,
+                               yg_embedded_lua_mods[i].len,
+                               yg_embedded_lua_mods[i].chunk_name);
+      if (rc != LUA_OK) {
+        return luaL_error(L, "error loading embedded module '%s':\n\t%s", name,
+                          lua_tostring(L, -1));
+      }
+      lua_pushstring(L, yg_embedded_lua_mods[i].chunk_name);
+      return 2;
+    }
+  }
+  lua_pushfstring(L, "no embedded module '%s'", name);
+  return 1;
+}
+#endif
+
 static int traceback_handler(lua_State *L) {
   const char *msg = lua_tostring(L, 1);
   if (msg == NULL) {
@@ -49,11 +72,16 @@ static void lock_down_globals(lua_State *L, const char *lua_dir) {
     lua_pushnil(L);
     lua_setfield(L, -2, "loadlib");
 
-    /* Drop C library searchers (indices 3 and 4); keep preload and Lua file
-     * searchers. */
+    /* Replace C library searchers (indices 3 and 4): install embedded Lua
+     * fallback at index 3 (after disk lua_dir searcher at index 2) and drop
+     * index 4 so dynamic C modules can never be loaded. */
     lua_getfield(L, -1, "searchers");
     if (lua_istable(L, -1)) {
+#if defined(YG_HAS_EMBEDDED_LUA)
+      lua_pushcfunction(L, embedded_lua_searcher);
+#else
       lua_pushnil(L);
+#endif
       lua_rawseti(L, -2, 3);
       lua_pushnil(L);
       lua_rawseti(L, -2, 4);
