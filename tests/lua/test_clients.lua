@@ -13,7 +13,7 @@ do
   local t1 = sys.monotonic_ms()
   assert(t1 >= t0)
 
-  local smoke = assert(sys.read_file("lua/smoke.lua"))
+  local smoke = assert(sys.read_file("tests/lua/smoke.lua"))
   assert(smoke:find("yanogawa runtime ok", 1, true) ~= nil)
 
   local dir_ok, dir_err = sys.read_file("lua")

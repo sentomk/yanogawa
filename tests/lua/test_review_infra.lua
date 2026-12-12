@@ -111,8 +111,8 @@ do
     assert(git.path_exists(saved_path) == true)
 
     -- fs.read_lines works on the checkout
-    local smoke = assert(fs.read_lines(wt.path, "lua/smoke.lua", 1, 2))
-    assert(smoke:find("assert(os == nil", 1, true) ~= nil)
+    local header = assert(fs.read_lines(wt.path, "src/lua_env.h", 1, 2))
+    assert(header:find("#ifndef YANOGAWA_LUA_ENV_H", 1, true) ~= nil)
 
     -- Self-contained .git works inside the read-only OS sandbox
     local r_log = assert(sandbox.run(wt.path, { "git", "log", "-n", "1", "--oneline" }))

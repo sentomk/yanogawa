@@ -22,9 +22,6 @@ pub fn register(b: *std.Build, mod: *std.Build.Module) void {
     }) |entry| {
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.path, ".lua")) continue;
-        if (std.mem.startsWith(u8, entry.basename, "test_") or std.mem.eql(u8, entry.basename, "smoke.lua")) {
-            continue;
-        }
 
         const rel_copy = b.allocator.dupe(u8, entry.path) catch @panic("OOM");
         const mod_name = pathToModuleName(b.allocator, rel_copy);

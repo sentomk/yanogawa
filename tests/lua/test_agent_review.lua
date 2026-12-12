@@ -43,10 +43,10 @@ local wt <close> = assert(worktree.prepare_local({
 }))
 
 local sample_diff = table.concat({
-  "diff --git a/lua/smoke.lua b/lua/smoke.lua",
+  "diff --git a/tests/lua/smoke.lua b/tests/lua/smoke.lua",
   "index 1111111..2222222 100644",
-  "--- a/lua/smoke.lua",
-  "+++ b/lua/smoke.lua",
+  "--- a/tests/lua/smoke.lua",
+  "+++ b/tests/lua/smoke.lua",
   "@@ -1,1 +1,2 @@",
   ' assert(os == nil, "os library must be disabled")',
   '+assert(io == nil, "io library must be disabled")',
@@ -82,7 +82,7 @@ do
                     type = "function",
                     ["function"] = {
                       name = "read_lines",
-                      arguments = '{"path":"lua/smoke.lua","start_line":1,"end_line":3}',
+                      arguments = '{"path":"src/lua_env.h","start_line":1,"end_line":3}',
                     },
                   },
                   {
@@ -90,7 +90,7 @@ do
                     type = "function",
                     ["function"] = {
                       name = "search_code",
-                      arguments = '{"pattern":"yanogawa runtime ok","path_glob":"lua/*.lua"}',
+                      arguments = '{"pattern":"yg_lua_new_with_limit","path_glob":"src/*.h"}',
                     },
                   },
                   {
@@ -124,8 +124,8 @@ do
           tool_text = tool_text .. "\n" .. body.messages[i].content
         end
       end
-      assert(tool_text:find("assert(os == nil", 1, true) ~= nil, "read_lines output missing")
-      assert(tool_text:find("yanogawa runtime ok", 1, true) ~= nil, "search_code output missing")
+      assert(tool_text:find("#ifndef YANOGAWA_LUA_ENV_H", 1, true) ~= nil, "read_lines output missing")
+      assert(tool_text:find("lua_State *yg_lua_new_with_limit", 1, true) ~= nil, "search_code output missing")
       assert(
         tool_text:find("yanogawa.example.json", 1, true) ~= nil,
         "root file must not be truncated behind third_party/"
@@ -155,7 +155,7 @@ do
                         summary = "Checking line.",
                         comments = json.array({
                           {
-                            path = "lua/smoke.lua",
+                            path = "tests/lua/smoke.lua",
                             line = 999,
                             side = "RIGHT",
                             severity = "low",
@@ -201,7 +201,13 @@ do
                         verdict = "approve",
                         summary = "Looks good.",
                         comments = json.array({
-                          { path = "lua/smoke.lua", line = 2, side = "RIGHT", severity = "high", body = "Blocker." },
+                          {
+                            path = "tests/lua/smoke.lua",
+                            line = 2,
+                            side = "RIGHT",
+                            severity = "high",
+                            body = "Blocker.",
+                          },
                         }),
                       }),
                     },
@@ -333,7 +339,7 @@ do
                       summary = "One issue needs attention before merging.",
                       comments = json.array({
                         {
-                          path = "lua/smoke.lua",
+                          path = "tests/lua/smoke.lua",
                           line = 2,
                           side = "RIGHT",
                           severity = "high",

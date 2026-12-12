@@ -10,21 +10,21 @@ pub const Options = struct {
 };
 
 const offline_lua_tests: []const []const u8 = &.{
-    "lua/smoke.lua",
-    "lua/test_json.lua",
-    "lua/test_db.lua",
-    "lua/test_crypto.lua",
-    "lua/test_sandbox.lua",
-    "lua/test_http_security.lua",
-    "lua/test_clients.lua",
-    "lua/test_gates.lua",
-    "lua/test_webhook.lua",
-    "lua/test_agent_review.lua",
-    "lua/test_review_infra.lua",
+    "tests/lua/smoke.lua",
+    "tests/lua/test_json.lua",
+    "tests/lua/test_db.lua",
+    "tests/lua/test_crypto.lua",
+    "tests/lua/test_sandbox.lua",
+    "tests/lua/test_http_security.lua",
+    "tests/lua/test_clients.lua",
+    "tests/lua/test_gates.lua",
+    "tests/lua/test_webhook.lua",
+    "tests/lua/test_agent_review.lua",
+    "tests/lua/test_review_infra.lua",
 };
 
 const live_lua_tests: []const []const u8 = &.{
-    "lua/test_http.lua",
+    "tests/lua/test_http.lua",
 };
 
 pub fn register(b: *std.Build, opts: Options) void {
@@ -154,7 +154,7 @@ pub fn register(b: *std.Build, opts: Options) void {
     }
 
     const run_mem_limit = b.addRunArtifact(opts.exe);
-    run_mem_limit.addArgs(&.{ "--file", "lua/test_mem_limit.lua" });
+    run_mem_limit.addArgs(&.{ "--file", "tests/lua/test_mem_limit.lua" });
     run_mem_limit.setEnvironmentVariable("YANOGAWA_LUA_MEM_LIMIT_BYTES", "2097152");
     test_step.dependOn(&run_mem_limit.step);
 

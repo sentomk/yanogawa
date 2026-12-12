@@ -6,8 +6,8 @@ assert(sb == sandbox and fs_mod == fs)
 local wt = "."
 
 -- 1. Allowed: reading files inside worktree via fs.read_lines
-local content = assert(fs.read_lines(wt, "lua/smoke.lua", 1, 2))
-assert(content:find("assert(os == nil", 1, true) ~= nil, "expected line 1 of lua/smoke.lua")
+local content = assert(fs.read_lines(wt, "tests/lua/smoke.lua", 1, 2))
+assert(content:find("assert(os == nil", 1, true) ~= nil, "expected line 1 of tests/lua/smoke.lua")
 
 -- 2. Blocked: path traversal and absolute paths in fs.read_lines
 local v1, e1 = fs.read_lines(wt, "../etc/passwd")
@@ -17,7 +17,7 @@ local v2, e2 = fs.read_lines(wt, "/etc/passwd")
 assert(v2 == nil and type(e2) == "string", "absolute path must fail")
 
 -- 3. Allowed: read-only command inside sandbox
-local r_ok = assert(sandbox.run(wt, { "cat", "lua/smoke.lua" }))
+local r_ok = assert(sandbox.run(wt, { "cat", "tests/lua/smoke.lua" }))
 assert(r_ok.exit_code == 0, "cat inside worktree should succeed: " .. r_ok.stderr)
 assert(r_ok.stdout:find("yanogawa runtime ok", 1, true) ~= nil)
 
