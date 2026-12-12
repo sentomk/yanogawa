@@ -31,7 +31,7 @@ fn addTasks(b: *std.Build, parent: *std.Build.Step, check: bool) void {
 
     const stylua_cmd = b.addSystemCommand(&.{"stylua"});
     if (check) stylua_cmd.addArg("--check");
-    stylua_cmd.addArgs(&.{ "lua", "tests/lua" });
+    stylua_cmd.addArgs(&.{ "lua", "tests/lua", "bench" });
     parent.dependOn(&stylua_cmd.step);
 
     const biome_cmd = b.addSystemCommand(&.{ "biome", "format" });

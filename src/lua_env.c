@@ -10,6 +10,7 @@
 #include "lualib.h"
 #include "mod_crypto.h"
 #include "mod_db.h"
+#include "mod_diff.h"
 #include "mod_git.h"
 #include "mod_http.h"
 #include "mod_json.h"
@@ -193,6 +194,8 @@ lua_State *yg_lua_new_with_limit(const char *lua_dir, size_t max_bytes) {
   luaL_requiref(L, "fs", yg_luaopen_fs, 1);
   lua_pop(L, 1);
   luaL_requiref(L, "db", yg_luaopen_db, 1);
+  lua_pop(L, 1);
+  luaL_requiref(L, "diff_core", yg_luaopen_diff_core, 0);
   lua_pop(L, 1);
   luaL_requiref(L, "crypto", yg_luaopen_crypto, 1);
   lua_pop(L, 1);

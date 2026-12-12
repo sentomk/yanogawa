@@ -91,6 +91,37 @@ do
   assert(tight_text:find("diff budget reached", 1, true) ~= nil)
 end
 
+-- A truncated hunk grants only observed lines. Keep its raw bytes alive
+-- through GC and preserve whole-file omission at the exact budget boundary.
+do
+  local parsed = diff.parse(table.concat({
+    "diff --git a/large b/large",
+    "@@ -30,8 +40,9 @@ suffix",
+    "-old",
+    "\\ No newline at end of file",
+    "+new",
+    " context",
+    "@@ -2 +3 @@",
+    " first",
+    "diff --git a/tiny b/tiny",
+    "@@ -0,0 +1 @@",
+    "+x",
+  }, "\r\n"))
+  collectgarbage("collect")
+  local ok, err = diff.validate_comment(parsed, "large", 42, "RIGHT")
+  assert(not ok and err:find("3, 40-41", 1, true))
+  assert(diff.validate_comment(parsed, "large", 31, "LEFT"))
+  local large = "=== large (modified, +1/-1) ===\n@@ -30,8 +40,9 @@ suffix\n"
+    .. "L:   30 | -old\n        | \\ No newline at end of file\nR:   40 | +new\nR:   41 |  context\n"
+    .. "@@ -2,1 +3,1 @@\nR:    3 |  first\n\n"
+  local tiny = "=== tiny (modified, +1/-0) ===\n@@ -0,0 +1,1 @@\nR:    1 | +x\n\n"
+  local both, omitted = diff.format_annotated(parsed, { max_bytes = #large + #tiny })
+  assert(both == large .. tiny and #omitted == 0)
+  local capped, skipped = diff.format_annotated(parsed, { max_bytes = #large - 1 })
+  assert(#skipped == 1 and skipped[1] == "large")
+  assert(capped == tiny .. "... diff budget reached; omitted files (inspect with read_lines / rg if needed): large\n")
+end
+
 -- 2. Host git safety guards + self-contained sandboxed checkout
 do
   local bad1, berr1 = git.remove_dir("/")

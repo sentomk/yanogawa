@@ -304,6 +304,7 @@ pub fn build(b: *std.Build) void {
         "-Wpedantic",
     };
     const cpp_files: []const []const u8 = &.{
+        "mod_diff.cc",
         "mod_http.cc",
         "server.cc",
     };

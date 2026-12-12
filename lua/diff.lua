@@ -1,6 +1,7 @@
 -- Unified diff parser, GitHub inline comment line validator, and
 -- line-numbered diff renderer for Yanogawa.
 
+local core = require("diff_core")
 local M = {}
 
 local function unquote_git_path(s)
@@ -57,39 +58,56 @@ local function parse_diff_git_line(line)
   return parse_header_path(a, "a/"), parse_header_path(b, "b/")
 end
 
-local function format_ranges(line_map)
-  local nums = {}
-  for ln in pairs(line_map) do
-    nums[#nums + 1] = ln
-  end
-  table.sort(nums)
-  if #nums == 0 then
-    return "none"
-  end
-
-  local parts = {}
-  local r_start = nums[1]
-  local r_prev = nums[1]
-  for i = 2, #nums do
-    local n = nums[i]
-    if n == r_prev + 1 then
-      r_prev = n
-    else
-      if r_start == r_prev then
-        parts[#parts + 1] = tostring(r_start)
-      else
-        parts[#parts + 1] = tostring(r_start) .. "-" .. tostring(r_prev)
-      end
-      r_start = n
-      r_prev = n
+-- Hunks can be truncated, overlap, or arrive out of line-number order.
+local function index_ranges(hunks, start_key, count_key)
+  local ranges = {}
+  for _, hunk in ipairs(hunks) do
+    local first, count = hunk[start_key], hunk[count_key]
+    if count > 0 then
+      ranges[#ranges + 1] = { first, first + (count - 1) }
     end
   end
-  if r_start == r_prev then
-    parts[#parts + 1] = tostring(r_start)
-  else
-    parts[#parts + 1] = tostring(r_start) .. "-" .. tostring(r_prev)
+  table.sort(ranges, function(a, b)
+    return a[1] < b[1]
+  end)
+  local used = 0
+  for i = 1, #ranges do
+    local r, prev = ranges[i], ranges[used]
+    if prev and r[1] - 1 <= prev[2] then
+      prev[2] = math.max(prev[2], r[2])
+    else
+      used = used + 1
+      ranges[used] = r
+    end
   end
-  return table.concat(parts, ", ")
+  for i = #ranges, used + 1, -1 do
+    ranges[i] = nil
+  end
+  return ranges
+end
+
+local function contains(ranges, line)
+  local lo, hi = 1, #ranges
+  while lo <= hi do
+    local mid = (lo + hi) // 2
+    local r = ranges[mid]
+    if line < r[1] then
+      hi = mid - 1
+    elseif line > r[2] then
+      lo = mid + 1
+    else
+      return true
+    end
+  end
+  return false
+end
+
+local function format_ranges(ranges)
+  local parts = {}
+  for i, r in ipairs(ranges) do
+    parts[i] = r[1] == r[2] and tostring(r[1]) or (r[1] .. "-" .. r[2])
+  end
+  return #parts > 0 and table.concat(parts, ", ") or "none"
 end
 
 local function finalize_file(file)
@@ -120,31 +138,46 @@ function M.parse(raw_diff)
   end
 
   local cur_file = nil
-  local cur_hunk = nil
-  local cur_old = 0
-  local cur_new = 0
-  local rem_old = 0
-  local rem_new = 0
 
   local function finish_current_file()
     if cur_file then
       finalize_file(cur_file)
       if cur_file.path ~= "" then
+        cur_file.left_ranges = index_ranges(cur_file.hunks, "old_start", "left_count")
+        cur_file.right_ranges = index_ranges(cur_file.hunks, "new_start", "right_count")
         parsed.files[#parsed.files + 1] = cur_file
         parsed.by_path[cur_file.path] = cur_file
         parsed.total_additions = parsed.total_additions + cur_file.additions
         parsed.total_deletions = parsed.total_deletions + cur_file.deletions
       end
       cur_file = nil
-      cur_hunk = nil
     end
   end
 
-  local diff_text = raw_diff:sub(-1) == "\n" and raw_diff or (raw_diff .. "\n")
-  for raw_line in diff_text:gmatch("([^\n]*)\n") do
-    local line = raw_line:gsub("\r$", "")
-
-    if line:sub(1, 11) == "diff --git " then
+  local offset = 0
+  while true do
+    local line
+    offset, line = core.next_section(raw_diff, offset)
+    if not offset then
+      break
+    end
+    if type(line) == "table" then
+      if cur_file then
+        local hunk = line
+        hunk.prefix = string.format(
+          "@@ -%d,%d +%d,%d @@%s\n",
+          hunk.old_start,
+          hunk.old_count,
+          hunk.new_start,
+          hunk.new_count,
+          hunk.header
+        )
+        cur_file.hunks[#cur_file.hunks + 1] = hunk
+        cur_file.body_size = cur_file.body_size + #hunk.prefix + hunk.rendered_size
+        cur_file.additions = cur_file.additions + hunk.additions
+        cur_file.deletions = cur_file.deletions + hunk.deletions
+      end
+    elseif line:sub(1, 11) == "diff --git " then
       finish_current_file()
       local old_p, new_p = parse_diff_git_line(line)
       cur_file = {
@@ -159,105 +192,25 @@ function M.parse(raw_diff)
         additions = 0,
         deletions = 0,
         hunks = {},
-        left_lines = {},
-        right_lines = {},
+        body_size = 0,
       }
-      cur_hunk = nil
     elseif cur_file then
-      local in_hunk = cur_hunk ~= nil and (rem_old > 0 or rem_new > 0)
-
-      if line:sub(1, 3) == "@@ " then
-        local os_s, oc_s, ns_s, nc_s, hdr = line:match("^@@ %-(%d+),?(%d*) %+(%d+),?(%d*) @@(.*)")
-        if os_s and ns_s then
-          local old_start = tonumber(os_s)
-          local old_count = (oc_s == "" and 1) or tonumber(oc_s)
-          local new_start = tonumber(ns_s)
-          local new_count = (nc_s == "" and 1) or tonumber(nc_s)
-          cur_hunk = {
-            old_start = old_start,
-            old_count = old_count,
-            new_start = new_start,
-            new_count = new_count,
-            header = hdr or "",
-            lines = {},
-          }
-          cur_file.hunks[#cur_file.hunks + 1] = cur_hunk
-          cur_old = old_start
-          cur_new = new_start
-          rem_old = old_count
-          rem_new = new_count
-        end
-      elseif in_hunk then
-        local prefix = line:sub(1, 1)
-        local content = line:sub(2)
-        if prefix == "+" then
-          cur_file.right_lines[cur_new] = "add"
-          cur_file.additions = cur_file.additions + 1
-          cur_hunk.lines[#cur_hunk.lines + 1] = {
-            op = "+",
-            old_line = nil,
-            new_line = cur_new,
-            text = content,
-          }
-          cur_new = cur_new + 1
-          if rem_new > 0 then
-            rem_new = rem_new - 1
-          end
-        elseif prefix == "-" then
-          cur_file.left_lines[cur_old] = "del"
-          cur_file.deletions = cur_file.deletions + 1
-          cur_hunk.lines[#cur_hunk.lines + 1] = {
-            op = "-",
-            old_line = cur_old,
-            new_line = nil,
-            text = content,
-          }
-          cur_old = cur_old + 1
-          if rem_old > 0 then
-            rem_old = rem_old - 1
-          end
-        elseif prefix == " " or line == "" then
-          cur_file.left_lines[cur_old] = "context"
-          cur_file.right_lines[cur_new] = "context"
-          cur_hunk.lines[#cur_hunk.lines + 1] = {
-            op = " ",
-            old_line = cur_old,
-            new_line = cur_new,
-            text = content,
-          }
-          cur_old = cur_old + 1
-          cur_new = cur_new + 1
-          if rem_old > 0 then
-            rem_old = rem_old - 1
-          end
-          if rem_new > 0 then
-            rem_new = rem_new - 1
-          end
-        elseif prefix == "\\" then
-          cur_hunk.lines[#cur_hunk.lines + 1] = {
-            op = "\\",
-            text = line,
-          }
-        end
-      else
-        -- File metadata outside hunks.
-        if line:sub(1, 14) == "new file mode " then
-          cur_file.is_new = true
-        elseif line:sub(1, 18) == "deleted file mode " then
-          cur_file.is_deleted = true
-        elseif line:sub(1, 12) == "rename from " then
-          cur_file.is_renamed = true
-          cur_file.old_path = unquote_git_path(line:sub(13))
-        elseif line:sub(1, 10) == "rename to " then
-          cur_file.is_renamed = true
-          cur_file.new_path = unquote_git_path(line:sub(11))
-        elseif line:sub(1, 13) == "Binary files " or line == "GIT binary patch" then
-          cur_file.is_binary = true
-        elseif line:sub(1, 4) == "--- " then
-          cur_file.old_path = parse_header_path(line:sub(5), "a/")
-        elseif line:sub(1, 4) == "+++ " then
-          cur_file.new_path = parse_header_path(line:sub(5), "b/")
-        end
+      if line:sub(1, 14) == "new file mode " then
+        cur_file.is_new = true
+      elseif line:sub(1, 18) == "deleted file mode " then
+        cur_file.is_deleted = true
+      elseif line:sub(1, 12) == "rename from " then
+        cur_file.is_renamed = true
+        cur_file.old_path = unquote_git_path(line:sub(13))
+      elseif line:sub(1, 10) == "rename to " then
+        cur_file.is_renamed = true
+        cur_file.new_path = unquote_git_path(line:sub(11))
+      elseif line:sub(1, 13) == "Binary files " or line == "GIT binary patch" then
+        cur_file.is_binary = true
+      elseif line:sub(1, 4) == "--- " then
+        cur_file.old_path = parse_header_path(line:sub(5), "a/")
+      elseif line:sub(1, 4) == "+++ " then
+        cur_file.new_path = parse_header_path(line:sub(5), "b/")
       end
     end
   end
@@ -290,8 +243,8 @@ function M.validate_comment(parsed, path, line, side)
     return false, string.format("invalid side '%s' (must be RIGHT or LEFT)", tostring(side))
   end
 
-  local line_map = norm_side == "RIGHT" and file.right_lines or file.left_lines
-  if not line_map[ln] then
+  local ranges = norm_side == "RIGHT" and file.right_ranges or file.left_ranges
+  if not contains(ranges, ln) then
     return false,
       string.format(
         "line %d (side=%s) in '%s' is not in any diff hunk; valid %s ranges: %s",
@@ -299,7 +252,7 @@ function M.validate_comment(parsed, path, line, side)
         norm_side,
         path,
         norm_side,
-        format_ranges(line_map)
+        format_ranges(ranges)
       )
   end
   return true
@@ -344,35 +297,13 @@ function M.format_annotated(parsed, opts)
         omitted[#omitted + 1] = f.path
       end
     else
-      local fparts = { header }
-      local flen = #header
-      for h = 1, #f.hunks do
-        local hk = f.hunks[h]
-        local hhdr =
-          string.format("@@ -%d,%d +%d,%d @@%s\n", hk.old_start, hk.old_count, hk.new_start, hk.new_count, hk.header)
-        fparts[#fparts + 1] = hhdr
-        flen = flen + #hhdr
-        for l = 1, #hk.lines do
-          local entry = hk.lines[l]
-          local formatted
-          if entry.op == "+" then
-            formatted = string.format("R:%5d | +%s\n", entry.new_line, entry.text)
-          elseif entry.op == "-" then
-            formatted = string.format("L:%5d | -%s\n", entry.old_line, entry.text)
-          elseif entry.op == " " then
-            formatted = string.format("R:%5d |  %s\n", entry.new_line, entry.text)
-          else
-            formatted = string.format("        | %s\n", entry.text)
-          end
-          fparts[#fparts + 1] = formatted
-          flen = flen + #formatted
+      if used + #header + f.body_size + 1 <= max_bytes then
+        push(header)
+        for _, h in ipairs(f.hunks) do
+          push(h.prefix)
+          push(core.render_body(h.body))
         end
-      end
-      fparts[#fparts + 1] = "\n"
-      flen = flen + 1
-
-      if used + flen <= max_bytes then
-        push(table.concat(fparts))
+        push("\n")
       else
         omitted[#omitted + 1] = f.path
       end
