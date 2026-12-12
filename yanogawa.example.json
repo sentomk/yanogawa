@@ -10,7 +10,7 @@
     "api_base": "https://api.github.com",
     "app_id": "123456",
     "webhook_secret": "replace-with-webhook-secret",
-    "private_key_path": "./app.pem",
+    "private_key": "-----BEGIN RSA PRIVATE KEY-----\nreplace-with-key-data\n-----END RSA PRIVATE KEY-----\n",
     "default_installation_id": 189012556
   },
   "openrouter": {

@@ -34,12 +34,12 @@ zig build test -Dsanitize=true
 1. Prepare configuration from `yanogawa.example.json`:
 
 ```sh
-cp yanogawa.example.json yanogawa.json
+install -m 600 yanogawa.example.json yanogawa.json
 ```
 
-Fill in `github` (`app_id`, `webhook_secret`, `private_key_path`, `default_installation_id`), `openrouter.api_key`, and `ui_token`.
+Fill in `github` (`app_id`, `webhook_secret`, `private_key`, `default_installation_id`), `openrouter.api_key`, and `ui_token`. Set `github.private_key` to the full GitHub App PEM, including its original header and footer. Encode each line break as `\n` in the JSON string. To use a separate PEM file, omit `github.private_key` and set `github.private_key_path` to its path.
 
-2. Upload `zig-out/bin/yanogawa`, `yanogawa.json`, and the GitHub App `.pem` key to the target directory (e.g. `~/yanogawa`). All production Lua scripts are embedded in the binary; placing a `lua/` directory on disk overrides them with live hot reload. Optional static console assets are served directly by Nginx from `/var/www/yanogawa`.
+2. Upload `zig-out/bin/yanogawa` and `yanogawa.json` to the target directory (e.g. `~/yanogawa`). Set the deployed config's permissions to `0600` for the service user. All production Lua scripts are embedded in the binary; placing a `lua/` directory on disk overrides them with live hot reload. Optional static console assets are served directly by Nginx from `/var/www/yanogawa`.
 
 3. Run directly or install the systemd user unit and Nginx reverse proxy from `deploy/`:
 
